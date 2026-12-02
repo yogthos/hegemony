@@ -1,19 +1,10 @@
 (ns hegemony.rules.view
-  "Per-player projection of the authoritative state under fog of war."
+  "What a player sees: the whole board, plus their own building details."
   (:require [clojure.string :as str]
-            [hegemony.rules.board :as board]
             [hegemony.rules.game :as game]))
 
-(defn- known-territory [state player revealed]
-  (let [controlled (count (filter #(= player (get-in state [:analysis :control %])) revealed))]
-    {:controlled controlled
-     :revealed (count revealed)
-     :percentage (if (seq revealed) (/ (* 100.0 controlled) (count revealed)) 0.0)}))
-
-(defn project [state player reveal-all?]
+(defn project [state player]
   (let [b (:board state)
-        revealed (if reveal-all? (set (board/coords b)) (get-in state [:revealed player]))
-        visible (fn [m] (into {} (filter (fn [[c _]] (contains? revealed c))) m))
         building-ctl (get-in state [:analysis :buildings])
         out (or (:out state) #{})]
     {:player player
@@ -22,26 +13,24 @@
      :seed (:seed state)
      :starts (:starts b)
      :seats (game/players state)
-     :revealed revealed
-     :terrain (visible (:terrain b))
+     :terrain (:terrain b)
      :units (into {}
                   (map (fn [[c u]]
                          [c (assoc u :armed? (boolean (get-in state [:armed (:owner u)])))]))
-                  (visible (:units state)))
+                  (:units state))
      :buildings (into {}
                       (map (fn [[c bld]] [c (assoc bld :owner (get-in building-ctl [c :owner]))]))
-                      (visible (:buildings state)))
+                      (:buildings state))
      ;; castles are landmarks: everyone knows where every seat started
      :castles (into {} (map (fn [[c p]] [c {:owner p :ruin? (contains? out p)}]))
                     (:castles state))
-     :control (visible (get-in state [:analysis :control]))
-     ;; domain facts for the tiles in view (tile info, previews)
+     :control (get-in state [:analysis :control])
+     ;; domain facts by tile (tile info, previews)
      :domains (into {}
                     (for [d (get-in state [:analysis :domains])
                           :let [info {:owner (:owner d) :size (count (:tiles d))
                                       :garrison (count (:garrison d))}]
-                          c (:tiles d)
-                          :when (contains? revealed c)]
+                          c (:tiles d)]
                       [c info]))
      :turn (select-keys (:turn state) [:player :round :placements-remaining :structures-remaining])
      :tokens (:tokens state)
@@ -64,24 +53,18 @@
                :mills (game/controlled-buildings state player :lumber-mill)
                :armed? (boolean (get-in state [:armed player]))
                :income (game/income state player)}
-     :known-territory (if reveal-all?
-                        (game/territory state player)
-                        (known-territory state player revealed))
      :victory-points (game/victory-points state)
      :winner (:winner state)
-     :victory (:victory state)
-     :all-visible? (boolean reveal-all?)}))
+     :victory (:victory state)}))
 
 (def reason-text
   {:occupied "That tile is taken"
    :suicide "Those units would have no liberties"
    :garrisoned "That domain's garrison is too strong to enter"
-   :hidden "Reveal a tile before building there"
    :no-tokens "No building tokens left"
    :no-placements "You have placed your unit this turn"
    :no-structure-action "You have already built this turn"
    :game-over "The game is over"
-   :handoff "Pass the device first"
    :not-human-turn "Wait for the AI"})
 
 (defn status-message [view]

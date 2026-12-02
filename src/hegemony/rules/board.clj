@@ -34,12 +34,10 @@
    ;; target share of mountain and forest; the rest is field
    :terrain-share {:mountain 0.24 :forest 0.32}
    :fairness {:radius 5 :min-each 4}
-   :reveal-radius 1
    :open-region-limit 30
    ;; komi: extra placements on the first turn of every seat after the first
    :second-player-bonus 1
    ;; points to dominate, by player count (Domaine uses 50/40/30)
-   :fog? false
    :victory-points {2 120 3 96 4 72}
    ;; domain scoring: each tile is worth 1 (a forest 2); structures inside a
    ;; domain add to that, and a set of the same building kind is a monopoly

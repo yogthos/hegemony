@@ -6,17 +6,15 @@
   (r/atom {:generation 0
          :worker nil
          :stop? nil
-         :observations []
-         :rejected {}
          :stats nil
          :last-error nil}))
 
-(defn start-search! [observation options]
+(defn start-search! [state options]
   (let [stop? (atom false)
         id (inc (:generation @runtime))
         worker (future
                  (try
-                   (search/run observation (assoc options :stop? stop?))
+                   (search/run state (assoc options :stop? stop?))
                    (catch Throwable error
                      {:error (ex-message error) :error-data (ex-data error)})))]
     (when-let [previous-stop (:stop? @runtime)]
@@ -57,16 +55,6 @@
                             (update :generation inc)
                             (assoc :worker nil :worker-id nil :stop? nil))))))
 
-(defn record-observation! [observation]
-  (swap! runtime update :observations conj observation)
-  observation)
-
-(defn record-rejection!
-  "Remember a tile the AI seat `player` was refused (hidden occupant)."
-  [player coord]
-  (swap! runtime update-in [:rejected player] (fnil conj #{}) coord)
-  coord)
-
 (defn reset-memory! []
-  (swap! runtime assoc :observations [] :rejected {} :stats nil :last-error nil)
+  (swap! runtime assoc :stats nil :last-error nil)
   true)

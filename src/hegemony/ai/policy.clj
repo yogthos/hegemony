@@ -68,7 +68,7 @@
                          (game/opponents state player))))
             (get-in state [:analysis :domains]))))
 
-(defn- placement-scores [state player revealed {:keys [closers gaps rival-gaps]}]
+(defn- placement-scores [state player {:keys [closers gaps rival-gaps]}]
   (let [b (:board state)
         units (:units state)
         analysis (:analysis state)
@@ -115,10 +115,6 @@
             bld (reduce + 0.0 (map #(building-need state player %)
                                    (filter #(contains? (:buildings state) %) nbrs)))
             nearest (if (seq friendly) (apply min (map #(board/manhattan coord %) friendly)) 9)
-            unseen (count (for [dx [-1 0 1] dy [-1 0 1]
-                                :let [c [(+ x dx) (+ y dy)]]
-                                :when (and (board/in-bounds? b c) (not (contains? revealed c)))]
-                            c))
             home (if own-castle (board/manhattan coord own-castle) 99)
             inside (cond
                      (nil? d) 0.0
@@ -139,7 +135,6 @@
                   (* 0.5 (min diag 1))
                   (* 1.5 enemy-adj)
                   (case nearest 1 1.0 2 3.0 3 2.0 0.0)
-                  (* 0.4 unseen)
                   ;; early on, frame the land around the castle
                   (if (<= 2 home 5) 1.5 0.0))]))))
 
@@ -153,7 +148,7 @@
               c (:tiles r)]
           [c (+ (count (:tiles r)) (count (:members r)))])))
 
-(defn- build-scores [state player revealed]
+(defn- build-scores [state player]
   (when (pos? (get-in state [:tokens player] 0))
     (let [b (:board state)
           units (:units state)
@@ -166,7 +161,7 @@
           need-farm? (zero? (game/controlled-buildings state player :farm))
           need-mine? (zero? (game/controlled-buildings state player :mine))
           need-mill? (zero? (game/controlled-buildings state player :lumber-mill))]
-      (for [coord revealed
+      (for [coord (board/coords b)
             :when (free? state coord)
             :let [d (regions/domain-at analysis coord)
                   kind (board/building-for (get-in b [:terrain coord]))
@@ -210,9 +205,8 @@
   "Top candidate actions for the player to move with normalized priors.
   With `deep?` (the search root) placements are also re-ranked by how much
   land they frame (`framework-delta`)."
-  ([state] (candidate-actions state (get-in state [:revealed (get-in state [:turn :player])]) #{} false))
-  ([state revealed rejected] (candidate-actions state revealed rejected true))
-  ([state revealed rejected deep?]
+  ([state] (candidate-actions state false))
+  ([state deep?]
    (let [player (get-in state [:turn :player])]
      (if (:winner state)
        []
@@ -222,18 +216,16 @@
              geometry (shape-of state player)
              top (fn [kind n scored]
                    (->> scored
-                        (remove (fn [[c _]] (contains? rejected c)))
                         (sort-by (fn [[c s]] [(- s) c]))
                         (take n)
                         (map (fn [[c s]] {:action [kind c] :score s}))))
              places (when unit?
-                      (cond->> (remove (fn [[c _]] (contains? rejected c))
-                                       (placement-scores state player revealed geometry))
+                      (cond->> (placement-scores state player geometry)
                         deep? (#(with-framework state player % 24))))
              all (sort-by (fn [c] [(- (:score c)) (:action c)])
                           (concat (top :place 12 places)
                                   (when structure?
-                                    (concat (top :build 4 (build-scores state player revealed))))))
+                                    (concat (top :build 4 (build-scores state player))))))
              weights (map #(Math/exp (/ (:score %) 6.0)) all)
              total (+ 0.01 (reduce + weights))]
          (conj (mapv (fn [c w] (assoc c :prior (/ w total))) all weights)

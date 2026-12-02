@@ -1,7 +1,5 @@
 (ns hegemony.library
   (:require [upbge-jolt.library]
-            [hegemony.ai.belief]
-            [hegemony.ai.observation]
             [hegemony.ai.policy]
             [hegemony.ai.runtime]
             [hegemony.ai.search]

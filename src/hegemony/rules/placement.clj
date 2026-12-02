@@ -79,11 +79,3 @@
               (recur (rest groups) (into settled inside) (into dead inside)))
             (recur (rest groups) (into settled g) dead))))
       dead)))
-
-(defn reveal-around [board revealed [x y] radius]
-  (into revealed
-        (for [dy (range (- radius) (inc radius))
-              dx (range (- radius) (inc radius))
-              :let [coord [(+ x dx) (+ y dy)]]
-              :when (board/in-bounds? board coord)]
-          coord)))

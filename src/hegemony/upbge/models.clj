@@ -167,13 +167,6 @@
     (translate (ball 0.035 5 3 :flower) [0.05 0.1 0.0])
     (translate (ball 0.03 5 3 :flower-blue) [-0.1 -0.05 0.0])))
 
-(defn fog-tile []
-  (merge-parts
-    (lathe [[(* 0.99 slab-r) -0.55] [(* 1.0 slab-r) 0.02] [(* 0.88 slab-r) 0.08]]
-           4 {:band-mats [:fog-side :fog] :top-mat :fog :bottom-mat :fog-side :phase (/ Math/PI 4)})
-    (translate (scale (ball 0.22 7 4 :cloud {:jitter 0.2 :seed 2}) [1.2 1 0.55]) [-0.12 -0.08 0.0])
-    (translate (scale (ball 0.16 7 4 :cloud {:jitter 0.2 :seed 3}) [1 1.2 0.6]) [0.2 0.16 0.0])))
-
 (declare knight*)
 
 (defn knight [team armed?]
@@ -299,7 +292,6 @@
     {"P-tile-field" (tile :meadow :dirt)
      "P-tile-forest" (tile :forest-floor :dirt)
      "P-tile-mountain" (tile :stone :cliff)
-     "P-fog" (fog-tile)
      "P-deco-field" (field-deco)
      "P-deco-forest" (forest-deco)
      "P-deco-mountain" (mountain-deco)
@@ -332,7 +324,7 @@
   "Material colors, Tunic-like: saturated, warm sun, cool shadows."
   {:meadow [0.46 0.78 0.20] :forest-floor [0.18 0.52 0.20] :stone [0.50 0.47 0.58]
    :dirt [0.58 0.32 0.16] :cliff [0.42 0.38 0.55]
-   :fog [0.11 0.13 0.27] :fog-side [0.07 0.08 0.18] :cloud [0.30 0.34 0.55]
+  
    :grass-tuft [0.70 0.82 0.30] :flower [0.98 0.85 0.30] :flower-blue [0.55 0.70 1.0]
    :trunk [0.42 0.26 0.14] :leaf [0.20 0.55 0.30] :leaf-dark [0.11 0.38 0.25]
    :rock [0.46 0.44 0.54] :rock-light [0.60 0.58 0.66] :snow [0.96 0.97 1.0]

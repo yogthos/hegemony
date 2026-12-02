@@ -12,7 +12,7 @@
 
 (defn scenario
   "A fresh game on an all-`terrain` board with exactly the given units and
-  buildings, everything revealed to both players, red to move."
+  buildings, red to move."
   [{:keys [units buildings castles terrain overrides player placements structures
            tokens round players]
     :or {terrain :field player :red placements 1 structures 1 round 2 players 2}}]
@@ -27,7 +27,6 @@
              :units (into {} (map (fn [[c o]] [c {:owner o}])) units)
              :buildings (into {} (map (fn [[c k]] [c {:kind k}])) buildings)
              :castles (or castles {})
-             :revealed (zipmap seats (repeat coords))
              :tokens (or tokens (zipmap seats (repeat 6)))
              :turn {:player player :round round :placements-remaining placements
                     :structures-remaining structures}))))
@@ -84,14 +83,14 @@
   (let [s (scenario {:units (merge (zipmap (ring 0 4) (repeat :red))
                                    (zipmap (ring 12 16) (repeat :blue)))
                      :buildings {[1 1] :mine [3 3] :lumber-mill [13 13] :farm}})
-        v (view/project s :blue false)]
+        v (view/project s :blue)]
     (is (= {:armed? true :income 1 :tokens 6} (select-keys (get-in v [:players :red]) [:armed? :income :tokens])))
     (is (= {:armed? false :income 2 :tokens 6} (select-keys (get-in v [:players :blue]) [:armed? :income :tokens])))
     (testing "own building details only for the viewer"
       (is (contains? (get-in v [:players :blue]) :mines))
       (is (not (contains? (get-in v [:players :red]) :mines))))
     (testing "armed enemy units are marked"
-      (let [v (view/project s :red false)]
+      (let [v (view/project s :red)]
         (is (true? (get-in v [:units [0 0] :armed?])))))))
 
 (deftest new-game-setup
@@ -105,11 +104,7 @@
     (is (nil? (:walls s)) "no walls")
     (is (= {:red 6 :blue 6} (:tokens s)))
     (is (= 1 (get-in s [:turn :placements-remaining])))
-    (is (= 1 (get-in s [:turn :structures-remaining])))
-    (testing "with fog, a seat sees only around its own start"
-      (let [s (game/new-game (assoc config :fog? true) 42)]
-        (is (contains? (get-in s [:revealed :red]) (:red starts)))
-        (is (not (contains? (get-in s [:revealed :red]) (:blue starts))))))))
+    (is (= 1 (get-in s [:turn :structures-remaining])))))
 
 ;; --- captures --------------------------------------------------------------
 
@@ -190,7 +185,7 @@
 
 ;; --- buildings -------------------------------------------------------------
 
-(deftest build-requires-revealed-terrain-and-tokens
+(deftest build-requires-free-tile-and-tokens
   (let [s (scenario {:units {[0 0] :red} :overrides {[3 3] :mountain [4 4] :forest} :placements 2})]
     (testing "kind follows terrain"
       (let [r (game/build s [3 3])]
@@ -200,9 +195,6 @@
         (is (= 5 (get-in r [:state :tokens :red])))))
     (is (= :lumber-mill (get-in (game/build s [4 4]) [:state :buildings [4 4] :kind])))
     (is (= :farm (get-in (game/build s [8 8]) [:state :buildings [8 8] :kind])))
-    (testing "hidden tile refused"
-      (let [s' (update-in s [:revealed :red] disj [3 3])]
-        (is (= :hidden (:reason (game/build s' [3 3]))))))
     (testing "no tokens"
       (is (= :no-tokens (:reason (game/build (assoc-in s [:tokens :red] 0) [3 3])))))
     (testing "occupied"
@@ -245,14 +237,6 @@
                        :buildings {[6 6] :farm [4 4] :farm} :player :blue})]
       (is (= 2 (game/controlled-buildings s :red :farm)))
       (is (= 2 (game/income s :red))))))
-
-(deftest placement-reveals-neighbourhood
-  (let [s (game/new-game (assoc config :fog? true) 42)
-        player (get-in s [:turn :player])
-        target [0 6]
-        r (game/place s target)]
-    (is (:ok? r))
-    (is (every? (get-in r [:state :revealed player]) [[0 5] [1 6] [1 7] [0 7]]))))
 
 ;; --- territory -------------------------------------------------------------
 
@@ -393,27 +377,16 @@
     (is (= :red (:winner s')))
     (is (= :round-limit (:victory s')))))
 
-;; --- fog -------------------------------------------------------------------
-
-(deftest view-hides-unrevealed
-  (let [s (game/new-game (assoc config :fog? true) 42)
-        v (view/project s :red false)
-        blue-start (get-in s [:board :starts :blue])]
-    (is (nil? (get-in v [:units blue-start])))
-    (is (nil? (get-in v [:terrain blue-start])))
-    (is (= (get-in s [:board :terrain (get-in s [:board :starts :red])])
-           (get-in v [:terrain (get-in s [:board :starts :red])])))))
-
-
 ;; --- open board, two actions a turn, domain buffs ---------------------------
 
 (deftest the-board-is-open
-  (let [s (game/new-game config 42)]
-    (is (= 400 (count (get-in s [:revealed :red]))))
-    (is (= 400 (count (get-in s [:revealed :blue])))))
-  (testing "fog of war stays available as an option"
-    (let [s (game/new-game (assoc config :fog? true) 42)]
-      (is (< (count (get-in s [:revealed :red])) 40)))))
+  (let [s (game/new-game config 42)
+        v (view/project s :red)
+        blue-start (get-in s [:board :starts :blue])
+        blue-unit (board/unit-start (:board s) blue-start)]
+    (is (not (contains? s :revealed)) "no fog of war")
+    (is (= 400 (count (:terrain v))))
+    (is (= :blue (get-in v [:units blue-unit :owner])) "every unit is in view")))
 
 (deftest a-turn-is-one-unit-and-one-structure
   (let [s (scenario {:units {[4 4] :red [15 15] :blue}})

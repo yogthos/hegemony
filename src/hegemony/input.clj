@@ -90,7 +90,6 @@
         mode (:mode @state/ui)]
     (cond
       (:winner view) nil
-      (:handoff? view) (state/dispatch! [:confirm-handoff])
       (= "EndTurnButton" button) (state/dispatch! [:end-turn])
       (button-mode button) (toggle-mode! (button-mode button))
       (and coord mode)
@@ -237,11 +236,7 @@
   (when (bge/key-pressed? "WHEELUPMOUSE") (zoom! -1))
   (when (bge/key-pressed? "WHEELDOWNMOUSE") (zoom! 1))
   (when (edge-pressed? "EKEY")
-    (when-not (:handoff? (state/view))
-      (state/dispatch! [:end-turn])))
-  (when (edge-pressed? "SPACEKEY")
-    (when (:handoff? (state/view))
-      (state/dispatch! [:confirm-handoff])))
+    (state/dispatch! [:end-turn]))
   (when (edge-pressed? "CKEY")
     (reset-view!))
   (when (edge-pressed? "NKEY")

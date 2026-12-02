@@ -1,7 +1,5 @@
 (ns hegemony.ai-test
   (:require [clojure.test :refer [deftest is testing]]
-            [hegemony.ai.belief :as belief]
-            [hegemony.ai.observation :as observation]
             [hegemony.ai.policy :as policy]
             [hegemony.rules.board :as board]
             [hegemony.ai.search :as search]
@@ -14,28 +12,8 @@
              :when (or (#{lo hi} x) (#{lo hi} y))]
          [x y])))
 
-(defn- think [state player & [opts]]
-  (search/run (observation/observe state player #{})
-              (merge {:seed 3 :max-iterations 60} opts)))
-
-(deftest observation-respects-fog
-  (let [s (game/new-game (assoc board/default-config :fog? true) 42)
-        o (observation/observe s :blue #{})
-        red-start (get-in s [:board :starts :red])]
-    (is (nil? (get-in o [:units red-start])))
-    (is (not (contains? (:revealed o) red-start)))
-    (testing "symmetry lets the AI infer mirrored terrain"
-      (is (= (get-in s [:board :terrain red-start])
-             (get (observation/inferred-terrain o) red-start))))))
-
-(deftest belief-samples-are-consistent
-  (let [s (game/new-game board/default-config 42)
-        o (observation/observe s :blue #{})
-        sample (belief/sample-state o 99)]
-    (is (every? (fn [[c u]] (= u (select-keys (get-in sample [:units c]) [:owner])))
-                (:units o)))
-    (is (every? (fn [[c t]] (= t (get-in sample [:board :terrain c]))) (:terrain o)))
-    (is (= 400 (count (get-in sample [:board :terrain]))))))
+(defn- think [state _player & [opts]]
+  (search/run state (merge {:seed 3 :max-iterations 60} opts)))
 
 (deftest search-takes-a-capture
   (let [s (scenario {:units {[5 5] :blue [4 5] :red [6 5] :red [5 4] :red
@@ -59,9 +37,8 @@
 
 (deftest search-is-bounded-and-legal
   (let [s (game/new-game board/default-config 42)
-        player (get-in s [:turn :player])
         started (System/nanoTime)
-        result (search/run (observation/observe s player #{}) {:seed 5 :max-time-ms 400})
+        result (search/run s {:seed 5 :max-time-ms 400})
         ms (/ (- (System/nanoTime) started) 1e6)]
     (is (< ms 1500))
     (is (pos? (:visits result)))
@@ -104,8 +81,7 @@
 
 (deftest four-player-search-is-legal
   (let [s (game/new-game (assoc board/default-config :players 4) 9)
-        player (get-in s [:turn :player])
-        result (search/run (observation/observe s player #{}) {:seed 5 :max-time-ms 400})]
+        result (search/run s {:seed 5 :max-time-ms 400})]
     (is (pos? (:visits result)))
     (is (:ok? (game/apply-action s (:action result))))))
 

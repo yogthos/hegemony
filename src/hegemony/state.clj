@@ -1,6 +1,5 @@
 (ns hegemony.state
   (:require [glimmer.ratom :as r]
-            [hegemony.ai.observation :as observation]
             [hegemony.hud :as hud]
             [hegemony.rules.board :as board]
             [hegemony.ai.runtime :as ai.runtime]
@@ -11,8 +10,8 @@
 (defonce app (r/atom nil))
 ;; :mode is the pending action for clicks: nil (place a unit) or :build
 (defonce ui (r/atom {:mode nil :hover nil}))
-;; result of the last real action, kept across handoff confirmations so the
-;; HUD can still report captures and refusals
+;; result of the last real action, kept across refreshes so the HUD can
+;; still report captures and refusals
 (defonce last-result (r/atom nil))
 (def ^:dynamic *ai-command?* false)
 
@@ -70,31 +69,21 @@
                            (if application
                              (update application :context events/dispatch command)
                              (throw (ex-info "Hegemony has not been started" {:command command})))))
-            {:keys [action handoff?]} (events/db (:context @app))]
+            {:keys [action]} (events/db (:context @app))]
         (when (and (contains? #{:new-game :load-state} (first command)) (:ok? action))
           (ai.runtime/reset-memory!))
-        (when-not (contains? #{:confirm-handoff :refresh} (first command))
+        (when-not (= :refresh (first command))
           (reset! last-result action))
-        ;; the privacy handoff only matters when two humans share a screen
-        (when (and handoff? (= :ai (get-in @app [:options :mode])))
-          (swap! app update :context events/dispatch [:confirm-handoff]))
         (active-view)))))
 
 (defn view
   ([] (active-view))
   ([player]
-   (let [{:keys [game-state handoff? action reveal-all?]}
-         (events/db (:context (require-app)))]
-     (assoc (view/project game-state player reveal-all?)
-            :handoff? handoff?
-            :last-result action))))
+   (let [{:keys [game-state action]} (events/db (:context (require-app)))]
+     (assoc (view/project game-state player) :last-result action))))
 
 (defn load-scenario! [state]
   (dispatch! [:load-state state]))
-
-(defn set-reveal-all! [flag]
-  (swap! app update :context events/set-reveal-all flag)
-  (active-view))
 
 (defn explain-region [coord]
   (or (when-let [b (get-in (current) [:analysis :buildings coord])]
@@ -118,12 +107,11 @@
 
 
 (defn ai-stats []
-  (let [{:keys [generation worker stats last-error rejected]} @ai.runtime/runtime]
+  (let [{:keys [generation worker stats last-error]} @ai.runtime/runtime]
     {:generation generation
      :thinking (some? worker)
      :stats stats
-     :last-error last-error
-     :rejected rejected}))
+     :last-error last-error}))
 
 (defn ai-tick! []
   (binding [*ai-command?* true]
@@ -135,8 +123,6 @@
           generation (:generation @ai.runtime/runtime)]
       (when (and (= :ai mode) (contains? (hud/ai-colors options) player) (not winner)
                  (nil? (:last-error @ai.runtime/runtime)))
-        (when (:handoff? (active-view))
-          (dispatch! [:confirm-handoff]))
         (cond
           (ai.runtime/ready? generation)
           (if (not= state (:game-state @ai.runtime/runtime))
@@ -145,19 +131,17 @@
               (when-not (:error result)
                 (let [action (or (:action result) [:end-turn])
                       response (dispatch! action)]
-                  (when (and (contains? #{:place :build} (first action))
-                             (not (get-in response [:last-result :ok?])))
-                    (ai.runtime/record-rejection! player (second action)))))))
+                  ;; a refused move would be searched again: give up the turn
+                  (when-not (get-in response [:last-result :ok?])
+                    (dispatch! [:end-turn]))))))
 
           (some? (:worker @ai.runtime/runtime))
           nil
 
           :else
-          (let [rejected (get-in @ai.runtime/runtime [:rejected player] #{})
-                observed (observation/observe state player rejected)]
+          (do
             (swap! ai.runtime/runtime assoc :game-state state)
-            (ai.runtime/record-observation! observed)
-            (ai.runtime/start-search! observed search)))))))
+            (ai.runtime/start-search! state search)))))))
 
 (defn ai-retry! []
   (swap! ai.runtime/runtime assoc :last-error nil)

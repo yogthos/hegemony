@@ -238,9 +238,9 @@
      "EndTurnButton" [:panel [9.2 -5.38 -10] [3.4 0.8] :hud-panel]
      "HUDEndTurn" [:label [9.2 -5.45 -9.8] 0.38 :hud-text]
      ;; overlays
-     "HUDHandoff" [:label [0 -0.2 -8] 0.8 :hud-text]
+     "HUDGameOver" [:label [0 -0.2 -8] 0.8 :hud-text]
      "HUDWinner" [:label [0 1.1 -8] 0.95 :hud-accent]
-     "HandoffOverlay" [:panel [0 0 -9] [40 30] :overlay]}
+     "GameOverOverlay" [:panel [0 0 -9] [40 30] :overlay]}
     ;; one banner and one panel per seat: red and blue on the top row,
     ;; green and yellow below them
     (into {}
@@ -257,7 +257,7 @@
             entry))))
 
 (def ^:private retired-hud ["HUDStats" "HUDBonuses" "HUDSeed" "TopLeftPanel" "TopRightPanel"
-                            "WallButton" "HUDWall" "P-wall" "P-ghost-wall" "ExpandButton" "HUDExpand"])
+                            "WallButton" "HUDWall" "P-wall" "P-ghost-wall" "ExpandButton" "HUDExpand" "HandoffOverlay" "HUDHandoff" "P-fog"])
 
 (def ^:private align-of
   (merge {"HUDHelp" "LEFT" "HUDAI" "LEFT" "HUDTile" "RIGHT"}
@@ -270,7 +270,7 @@
 (def ^:private hidden-at-start
   "Everything but red's banner and panel starts hidden; the UI shows the
   seats in play."
-  (into #{"HandoffOverlay" "HUDHandoff" "HUDWinner"}
+  (into #{"GameOverOverlay" "HUDGameOver" "HUDWinner"}
         (for [t ["Green" "Blue" "Yellow"]
               n [(str "TurnBanner" t) (str t "Panel") (str t "ActiveBar")
                  (str "HUD" t "Title") (str "HUD" t "Buffs")]]
@@ -360,7 +360,7 @@
   replica. UPBGE keeps drawing removed replicas in this build, so pieces
   are recycled rather than removed."
   [prefab]
-  (let [[old new] (swap-vals! pool (fn [p] (update p prefab #(when (seq %) (pop %)))))
+  (let [[old _] (swap-vals! pool (fn [p] (update p prefab #(when (seq %) (pop %)))))
         obj (peek (get old prefab))]
     (or obj (bge/spawn! prefab))))
 

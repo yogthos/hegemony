@@ -5,7 +5,7 @@
             [hegemony.rules.view :as view]))
 
 (def ^:private required-state-keys
-  [:config :seed :board :units :buildings :revealed :tokens :armed :turn :history :winner])
+  [:config :seed :board :units :buildings :tokens :armed :turn :history :winner])
 
 (defn- coordinate? [board coord]
   (and (vector? coord)
@@ -16,7 +16,7 @@
 (def ^:private player? (set board/seats))
 
 (defn- valid-scenario? [state]
-  (let [{:keys [board config units buildings revealed turn tokens armed]} state
+  (let [{:keys [board config units buildings turn tokens armed]} state
         seats (or (:players state) [:red :blue])]
     (boolean
       (and (map? state)
@@ -40,9 +40,6 @@
                    buildings)
            (every? player? seats)
            (every? (fn [[c p]] (and (coordinate? board c) (player? p))) (:castles state))
-           (every? (fn [p] (and (set? (get revealed p))
-                                (every? #(coordinate? board %) (get revealed p))))
-                   seats)
            (every? #(nat-int? (get tokens %)) seats)
            (every? #(boolean? (get armed %)) seats)
            (player? (:player turn))
@@ -51,93 +48,54 @@
            (vector? (:history state))
            (or (nil? (:winner state)) (player? (:winner state)) (= :draw (:winner state)))))))
 
-(defn apply-command [game-state handoff? [command & args]]
-  (if (and handoff? (contains? #{:place :build :end-turn} command))
-    {:state game-state
-     :result {:ok? false :reason :handoff}
-     :handoff? true}
-    (case command
-      :place
-      (let [result (game/place game-state (first args))]
-        {:state (:state result)
-         :result (dissoc result :state)
-         :handoff? (if (and (:ok? result) (:turn-ended? result))
-                     true
-                     handoff?)})
+(defn apply-command [game-state [command & args]]
+  (case command
+    (:place :build)
+    (let [result (game/apply-action game-state [command (first args)])]
+      {:state (:state result) :result (dissoc result :state)})
 
-      :build
-      (let [result (game/apply-action game-state [command (first args)])]
-        {:state (:state result)
-         :result (dissoc result :state)
-         :handoff? (if (and (:ok? result) (:turn-ended? result))
-                     true
-                     handoff?)})
+    :end-turn
+    {:state (game/end-turn game-state) :result {:ok? true :turn-ended? true}}
 
-      :end-turn
-      (let [state' (game/end-turn game-state)]
-        {:state state'
-         :result {:ok? true :turn-ended? true}
-         :handoff? true})
+    :new-game
+    (let [[config seed] args]
+      {:state (game/new-game config seed) :result {:ok? true}})
 
-      :confirm-handoff
-      {:state game-state
-       :result {:ok? true}
-       :handoff? false}
+    :load-state
+    (let [state (first args)]
+      (if (valid-scenario? state)
+        {:state (game/settle state) :result {:ok? true}}
+        {:state game-state :result {:ok? false :reason :invalid-scenario}}))
 
-      :new-game
-      (let [[config seed] args
-            state' (game/new-game config seed)]
-        {:state state'
-         :result {:ok? true}
-         :handoff? false})
+    :refresh
+    {:state game-state :result {:ok? true}}
 
-      :load-state
-      (let [state (first args)]
-        (if (valid-scenario? state)
-          {:state (game/settle state)
-           :result {:ok? true}
-           :handoff? false}
-          {:state game-state
-           :result {:ok? false :reason :invalid-scenario}
-           :handoff? handoff?}))
-
-      :refresh
-      {:state game-state :result {:ok? true} :handoff? handoff?}
-
-      {:state game-state
-       :result {:ok? false :reason :unknown-command}
-       :handoff? handoff?})))
+    {:state game-state :result {:ok? false :reason :unknown-command}}))
 
 (defn- schema []
   {:model [[:command {:id :command}]
            [:game-state {:id :game-state}]
            [:action {:id :action}]
-           [:handoff? {:id :handoff?}]
-           [:reveal-all? {:id :reveal-all?}]
            [:mode {:id :mode}]
            [:human-color {:id :human-color}]
            [:ai-color {:id :ai-color}]
            [:view {:id :view}]]
    :events [{:id :apply-command
              :inputs [:command]
-             :outputs [:action :game-state :handoff?]
+             :outputs [:action :game-state]
              :handler (fn [_ {:keys [command]} _]
-                        (let [{:keys [state result handoff?]}
-                              (apply-command (:game-state command)
-                                             (:handoff? command)
-                                             (:command command))]
+                        (let [{:keys [state result]}
+                              (apply-command (:game-state command) (:command command))]
                           {:action result
-                           :game-state state
-                           :handoff? handoff?}))}
+                           :game-state state}))}
             {:id :project-view
-             :inputs [:game-state :action :handoff? :reveal-all? :mode :human-color]
+             :inputs [:game-state :action :mode :human-color]
              :outputs [:view]
-             :handler (fn [_ {:keys [game-state action handoff? reveal-all? mode human-color]} _]
+             :handler (fn [_ {:keys [game-state action mode human-color]} _]
                         (let [player (if (= :ai mode)
                                        human-color
                                        (get-in game-state [:turn :player]))]
-                          {:view (assoc (view/project game-state player reveal-all?)
-                                        :handoff? handoff?
+                          {:view (assoc (view/project game-state player)
                                         :last-result action)}))}]})
 
 (defn initialize
@@ -146,8 +104,6 @@
            :or {mode :ai human-color :red ai-color :blue}}]
    (domino/initialize (schema)
                       {:game-state state
-                       :handoff? false
-                       :reveal-all? false
                        :mode mode
                        :human-color human-color
                        :ai-color ai-color})))
@@ -156,10 +112,6 @@
   (:domino.core/db context))
 
 (defn dispatch [context command]
-  (let [{:keys [game-state handoff?]} (db context)]
+  (let [{:keys [game-state]} (db context)]
     (domino/transact context [[[:command] {:command command
-                                           :game-state game-state
-                                           :handoff? handoff?}]])))
-
-(defn set-reveal-all [context flag]
-  (domino/transact context [[[:reveal-all?] (boolean flag)]]))
+                                           :game-state game-state}]])))

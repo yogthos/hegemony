@@ -1,6 +1,5 @@
 (ns hegemony.ai.search
-  (:require [hegemony.ai.belief :as belief]
-            [hegemony.ai.policy :as policy]
+  (:require [hegemony.ai.policy :as policy]
             [hegemony.rules.game :as game]
             [hegemony.rules.random :as random]))
 
@@ -12,7 +11,6 @@
    :fpu-reduction 0.2
    :rollout-depth 0
    :tree-depth 5
-   :belief-samples 12
    :max-time-ms 1200})
 
 (defn explore-selection-value [explore-scaling prior child-weight child-utility perspective]
@@ -70,10 +68,8 @@
 (defn- apply-action [state action]
   (:state (game/apply-action state action)))
 
-(defn- candidates-at [state root? observation]
-  (if root?
-    (policy/candidate-actions state (:revealed observation) (:rejected observation))
-    (policy/candidate-actions state)))
+(defn- candidates-at [state root?]
+  (policy/candidate-actions state root?))
 
 (defn- select-action [node state ai-color params root? candidates]
   (let [player (get-in state [:turn :player])
@@ -90,33 +86,31 @@
                          (get-in @node [:evaluation :utility]))
         reduction (if root? (:root-fpu-reduction params) (:fpu-reduction params))]
     (first
-      (sort-by
-        (fn [candidate]
-          (let [action (:action candidate)
-                child (get children action)
-                visited? (pos? (visits child))
-                weight (visits child)
-                utility (if visited?
-                          (node-value child)
-                          (fpu-value parent-utility reduction policy-mass-visited perspective))]
-            [(- (explore-selection-value scaling (:prior candidate) weight utility perspective))
-             action]))
-        candidates))))
+     (sort-by
+      (fn [candidate]
+        (let [action (:action candidate)
+              child (get children action)
+              visited? (pos? (visits child))
+              weight (visits child)
+              utility (if visited?
+                        (node-value child)
+                        (fpu-value parent-utility reduction policy-mass-visited perspective))]
+          [(- (explore-selection-value scaling (:prior candidate) weight utility perspective))
+           action]))
+      candidates))))
 
-(defn- playout [root sampled-state root-candidates ai-color params rng-state]
+(defn- playout [root root-state root-candidates ai-color params rng-state]
   (loop [node root
-         state sampled-state
+         state root-state
          path [root]
          depth 0]
     (if (:winner state)
       [path (policy/evaluate state ai-color) rng-state]
       (let [root? (identical? node root)
-            ;; a node keeps the candidates of the first world that reached
-            ;; it; actions illegal in another sampled world end that playout
             candidates (cond
                          root? root-candidates
                          (:candidates @node) (:candidates @node)
-                         :else (let [cs (candidates-at state false nil)]
+                         :else (let [cs (candidates-at state false)]
                                  (swap! node assoc :candidates cs)
                                  cs))]
         (if (or (empty? candidates) (>= depth (:tree-depth params)))
@@ -136,8 +130,7 @@
                     [path' (:evaluation rollout) (:rng-state rollout)]))))))))))
 
 (defn choose-root-action [root candidates]
-  (let [
-        legal-actions (set (map :action candidates))
+  (let [legal-actions (set (map :action candidates))
         children (vals (:children @root))
         eligible (filter #(and (contains? legal-actions (:action @%))
                                (pos? (visits %)))
@@ -163,27 +156,21 @@
     (fn? stop?) (boolean (stop?))
     :else (boolean @stop?)))
 
-(defn run [observation options]
+(defn run
+  "Search from `state` for the player to move."
+  [state options]
   (let [params (merge default-params options)
-        ai-color (:ai-color observation)
-        started (System/nanoTime)]
-    (let [seed (if (or (nil? (:seed options)) (zero? (:seed options))) 1 (:seed options))
-          ;; a fixed pool of determinizations, reused round-robin
-          samples (vec (for [i (range (:belief-samples params))]
-                         (belief/sample-state observation (+ seed (* 7919 i)))))
-          initial-state (first samples)
-          ;; root candidates come from the first sampled world (the deep
-          ;; ranking is too costly to repeat for every sample); an action
-          ;; illegal in another world just ends that playout
-          root-candidates (candidates-at initial-state true observation)
-          sample-candidates (vec (repeat (count samples) (delay root-candidates)))]
+        ai-color (get-in state [:turn :player])
+        started (System/nanoTime)
+        seed (if (or (nil? (:seed options)) (zero? (:seed options))) 1 (:seed options))
+        root-candidates (candidates-at state true)]
     (if (empty? root-candidates)
       {:action [:end-turn]
        :visits 0
        :value 0.0
        :elapsed-ms 0.0
        :children []}
-      (let [root (new-node nil (policy/evaluate initial-state ai-color))
+      (let [root (new-node nil (policy/evaluate state ai-color))
             stop? (:stop? options)
             max-iterations (:max-iterations options)
             max-time-ms (:max-time-ms params)]
@@ -199,10 +186,9 @@
                  :value (if-let [node (:node chosen)] (node-value node) 0.0)
                  :elapsed-ms elapsed-ms
                  :children (child-statistics root)})
-              (let [sample-seed (random/next-random rng-state)
-                    i (mod iteration (count samples))
-                    [path evaluation next-rng] (playout root (nth samples i) @(nth sample-candidates i)
-                                                        ai-color params sample-seed)]
+              (let [playout-seed (random/next-random rng-state)
+                    [path evaluation next-rng] (playout root state root-candidates
+                                                        ai-color params playout-seed)]
                 (doseq [node path]
                   (add-leaf-value! node evaluation))
-                (recur (inc iteration) next-rng))))))))))
+                (recur (inc iteration) next-rng)))))))))

@@ -25,12 +25,8 @@
         controller (get-in view [:control coord])
         turn (fn [salt] [0 0 (* 2.0 Math/PI (hash01 coord salt))])
         bare? (and (nil? unit) (nil? building) (nil? castle))]
-    (cond-> (if terrain
-              [[:piece {:key [:tile coord] :prefab (str "P-tile-" (name terrain))
-                        :location [x y 0]}]]
-              [[:piece {:key [:tile coord] :prefab "P-fog" :location [x y 0]
-                        :rotation [0 0 (* (/ Math/PI 2) (Math/floor (* 4 (hash01 coord 1))))]}]])
-      ;; castles are landmarks, shown even through the fog
+    (cond-> [[:piece {:key [:tile coord] :prefab (str "P-tile-" (name terrain))
+                      :location [x y 0]}]]
       castle
       (conj [:piece {:key [:castle coord]
                      :prefab (if (:ruin? castle) "P-castle-ruin"
@@ -82,7 +78,7 @@
 
 (defn- cursor [view ui]
   (when-let [[x y :as c] (:hover ui)]
-    (when (and (not (:handoff? view)) (not (:winner view))
+    (when (and (not (:winner view))
                (< -1 x (:width view)) (< -1 y (:height view)))
       (let [prefab (placement-preview view ui (:options @state/app) c)
             seat (some (fn [t] (when (re-find (re-pattern (str "ghost-unit-" (name t))) prefab) t))
@@ -105,22 +101,9 @@
            :else ""))
     "Hot-seat"))
 
-(defn handoff-label [view options]
-  (cond
-    (:winner view) "Game over  -  press N for a new map"
-    (= :ai (:mode options))
-    (if (contains? (hud-text/ai-colors options) (get-in view [:turn :player]))
-      "The AI is moving"
-      "Your turn  -  click to continue")
-    :else (str "Pass to " (name (get-in view [:turn :player])) "  -  click to continue")))
-
 (defn- tile-info [view coord]
   (cond
     (nil? coord) ""
-    (not (contains? (:revealed view) coord))
-    (if-let [c (get-in view [:castles coord])]
-      (str (str/capitalize (name (:owner c))) " castle")
-      "Unexplored")
     :else
     (let [terrain (get-in view [:terrain coord])
           unit (get-in view [:units coord])
@@ -172,18 +155,16 @@
           :text (if (and mode (= mode (:mode ui))) (str "> " text " <") text)}]])
 
 (defn- hud [view ui]
-  (let [handoff? (:handoff? view)
-        winner (:winner view)
+  (let [winner (:winner view)
         options (:options @state/app)
         me (:player view)
         banner (hud-text/turn-banner view options)
-        overlay? (or handoff? (some? winner))]
+        overlay? (some? winner)]
     (concat
       [[:hud {:key :turn :name "HUDTurn" :text (:title banner)}]
        [:hud {:key :turn-detail :name "HUDTurnDetail" :text (:detail banner)}]
        [:hud {:key :territory :name "HUDTerritory"
-              :text (str (if (:all-visible? view) "" "You ")
-                         (get-in view [:players me :points] 0) " points   ·   "
+              :text (str (get-in view [:players me :points] 0) " points   ·   "
                          (:victory-points view) " to dominate")}]]
       (mapcat #(player-entries view options %) [:red :green :blue :yellow])
       [[:hud {:key :ai :name "HUDAI" :text (str (ai-label options (state/ai-stats)) "   ·   map " (:seed view))}]
@@ -193,8 +174,9 @@
        [:hud {:key :tile :name "HUDTile" :text (tile-info view (:hover ui))}]]
       (button :build "BuildButton" "HUDBuild" "Build  (B)" :build ui overlay?)
       (button :end-turn "EndTurnButton" "HUDEndTurn" "End turn  (E)" nil ui overlay?)
-      [[:hud {:key :overlay :name "HandoffOverlay" :visible? overlay?}]
-       [:hud {:key :handoff :name "HUDHandoff" :text (handoff-label view options) :visible? overlay?}]
+      [[:hud {:key :overlay :name "GameOverOverlay" :visible? overlay?}]
+       [:hud {:key :game-over :name "HUDGameOver" :text "Game over  -  press N for a new map"
+              :visible? overlay?}]
        [:hud {:key :winner :name "HUDWinner"
               :text (when winner (view/status-message view)) :visible? (some? winner)}]])))
 

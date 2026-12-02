@@ -94,7 +94,7 @@
   "Fill keys that older saved states lack."
   [state]
   (let [ps (players state)]
-    (cond-> (dissoc state :walls :wall-tokens)
+    (cond-> (dissoc state :walls :wall-tokens :revealed)
       (nil? (:players state)) (assoc :players ps)
       (nil? (:castles state)) (assoc :castles {})
       (nil? (:out state)) (assoc :out #{}))))
@@ -112,7 +112,6 @@
 
 (defn new-game [config seed]
   (let [generated (board/generate-board config seed)
-        radius (:reveal-radius config)
         starts (:starts generated)
         ps (board/seats-for (:players config 2))
         first-units (into {} (map (fn [[p c]] [p (board/unit-start generated c)])) starts)]
@@ -125,14 +124,6 @@
        :out #{}
        :units (into {} (map (fn [[p c]] [c {:owner p}])) first-units)
        :buildings {}
-       ;; the board is open unless :fog? is set
-       :revealed (into {} (map (fn [p]
-                                 [p (if (:fog? config)
-                                      (as-> #{} r
-                                        (placement/reveal-around generated r (starts p) radius)
-                                        (placement/reveal-around generated r (first-units p) radius))
-                                      (set (board/coords generated)))]))
-                       ps)
        :tokens (zipmap ps (repeat (:building-tokens config)))
        :armed (zipmap ps (repeat false))
        :analysis {}
@@ -275,11 +266,6 @@
      :captured enemy-dead
      :own-dead own-dead}))
 
-(defn- reveal [state player coord]
-  (update-in state [:revealed player]
-             #(placement/reveal-around (:board state) % coord
-                                       (get-in state [:config :reveal-radius]))))
-
 (defn place
   "Place the current player's unit at `coord`."
   [state coord]
@@ -292,19 +278,17 @@
           {:ok? false :reason :suicide :state state}
           (let [state' (-> state
                            (assoc :units (:units result))
-                           (reveal player coord)
                            (update :history conj [:place player coord (:captured result)])
                            recompute)
                 {:keys [state turn-ended?]} (finish-action state' :placements-remaining)]
             {:ok? true :state state :captured (:captured result) :turn-ended? turn-ended?}))))))
 
 (defn build
-  "Spend a building token on a revealed tile; terrain decides the building."
+  "Spend a building token on a free tile; terrain decides the building."
   [state coord]
   (let [player (get-in state [:turn :player])]
     (if-let [reason (or (precheck state coord :structures-remaining)
                         (when-not (pos? (get-in state [:tokens player])) :no-tokens)
-                        (when-not (contains? (get-in state [:revealed player]) coord) :hidden)
                         (breach-check state player coord))]
       {:ok? false :reason reason :state state}
       (let [b (:board state)
@@ -332,8 +316,3 @@
     :build (build state coord)
     :end-turn {:ok? true :state (end-turn state) :turn-ended? true}
     {:ok? false :reason :unknown-action :state state}))
-
-(defn territory [state player]
-  (let [total (* (get-in state [:board :width]) (get-in state [:board :height]))
-        n (controlled-count state player)]
-    {:controlled n :total total :percentage (/ (* 100.0 n) total)}))
