@@ -10,9 +10,9 @@
                                      :structures-remaining 1}} ai-options)]
       (is (= :red (:color b)))
       (is (= "YOUR TURN" (:title b)))
-      (is (= "Round 3   ·   2 units  +  build or expand" (:detail b))))
+      (is (= "Round 3   ·   2 units  +  1 build" (:detail b))))
     (testing "slots used up drop out"
-      (is (= "Round 3   ·   build or expand"
+      (is (= "Round 3   ·   1 build"
              (:detail (hud/turn-banner {:turn {:player :red :round 3 :placements-remaining 0
                                                :structures-remaining 1}} ai-options))))
       (is (= "Round 3   ·   1 unit"
@@ -59,12 +59,7 @@
 (deftest camera-clamp
   (let [bounds {:width 20 :height 20}]
     (is (= [5.0 5.0] (hud/clamp-target bounds [5.0 5.0])))
-    (is (= [-1.0 20.0] (hud/clamp-target bounds [-9.0 30.0])))
-    (testing "zoom steps through fixed levels"
-      (is (= 22.0 (nth hud/zoom-levels hud/default-zoom)))
-      (is (= 1 (hud/step-zoom 2 -1)))
-      (is (= 0 (hud/step-zoom 0 -1)))
-      (is (= (dec (count hud/zoom-levels)) (hud/step-zoom (dec (count hud/zoom-levels)) 1))))))
+    (is (= [-1.0 20.0] (hud/clamp-target bounds [-9.0 30.0])))))
 
 (deftest zoom-is-continuous
   (testing "pinching scales the view smoothly, spreading zooms in"

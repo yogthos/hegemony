@@ -1,6 +1,6 @@
 (ns hegemony.rules.game
-  "Turn flow for two to four players: unit and building placement, domain
-  expansion, income, scoring and victory."
+  "Turn flow for two to four players: unit and building placement, income,
+  scoring and victory."
   (:require [hegemony.rules.board :as board]
             [hegemony.rules.placement :as placement]
             [hegemony.rules.regions :as regions]))
@@ -17,11 +17,6 @@
 
 (defn opponents [state player]
   (into [] (remove #{player}) (active-players state)))
-
-(defn other-player
-  "The next seat after `player` (the opponent in a two-player game)."
-  [player]
-  (case player :red :blue :blue :red :green :yellow :yellow :green))
 
 (defn strength [state player]
   (if (get-in state [:armed player]) 2 1))
@@ -218,9 +213,7 @@
                                :structures-remaining 1}))))))
 
 (defn- structure-left?
-  "Can the current player still take a structure action (build or
-  expand)? With no buildings in hand an expand is still possible, but it
-  does not hold the turn open: expand before the last unit."
+  "Can the current player still build this turn?"
   [state]
   (let [player (get-in state [:turn :player])]
     (and (pos? (get-in state [:turn :structures-remaining] 0))
@@ -228,7 +221,7 @@
 
 (defn- finish-action
   "Use up one action from `slot` (:placements-remaining for a unit,
-  :structures-remaining for a build or expand); the turn ends when
+  :structures-remaining for a build); the turn ends when
   nothing is left to do."
   [state slot]
   (let [state' (update-in state [:turn slot] (fnil dec 1))]
@@ -330,55 +323,13 @@
             {:ok? true :state state :kind kind :captured (:captured result)
              :turn-ended? turn-ended?}))))))
 
-(defn expansions
-  "Ways `player` can expand onto `coord`: one of their domain's members
-  beside it steps out onto it, and the tile it leaves joins the domain.
-  Returns [{:from :state :captured :gain}] for moves that keep the player's
-  own units alive and raise their score, best first."
-  [state player coord]
-  (let [b (:board state)
-        units (:units state)
-        domains (filter #(= player (:owner %)) (get-in state [:analysis :domains]))
-        before (score state player)]
-    (->> (for [from (board/neighbors b coord)
-               :when (= player (get-in units [from :owner]))
-               :when (some #(and (contains? (:members %) from)
-                                 (not (contains? (:tiles %) coord)))
-                           domains)
-               :let [moved (-> units (dissoc from) (assoc coord {:owner player}))
-                     result (resolve-captures state moved (:buildings state) player)]
-               :when (empty? (:own-dead result))
-               :let [s' (recompute (assoc state :units (:units result)))
-                     gain (- (score s' player) before)]
-               :when (pos? gain)]
-           {:from from :state s' :captured (:captured result) :gain gain})
-         (sort-by (fn [e] [(- (:gain e)) (:from e)])))))
-
-(defn expand
-  "Grow one of the current player's domains onto `coord` (Domaine's Expand):
-  a member of the domain beside `coord` moves onto it."
-  [state coord]
-  (let [player (get-in state [:turn :player])]
-    (if-let [reason (or (precheck state coord :structures-remaining)
-                        (when-not (contains? (get-in state [:revealed player]) coord) :hidden)
-                        (breach-check state player coord))]
-      {:ok? false :reason reason :state state}
-      (if-let [{:keys [from captured] s :state} (first (expansions state player coord))]
-        (let [state' (-> s
-                         (reveal player coord)
-                         (update :history conj [:expand player from coord captured]))
-              {:keys [state turn-ended?]} (finish-action state' :structures-remaining)]
-          {:ok? true :state state :from from :captured captured :turn-ended? turn-ended?})
-        {:ok? false :reason :no-growth :state state}))))
-
 (defn apply-action
-  "[:place c] | [:build c] | [:expand c] | [:end-turn] → result
+  "[:place c] | [:build c] | [:end-turn] → result
   map with :state."
   [state [kind coord]]
   (case kind
     :place (place state coord)
     :build (build state coord)
-    :expand (expand state coord)
     :end-turn {:ok? true :state (end-turn state) :turn-ended? true}
     {:ok? false :reason :unknown-action :state state}))
 

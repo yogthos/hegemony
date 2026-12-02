@@ -62,9 +62,8 @@
 
 (defn- placement-preview
   "Prefab for the pointer at `coord`: a translucent copy of what the
-  current click would put there (unit, building or the unit an
-  expansion moves), or a plain frame where nothing can go (or while
-  another seat moves)."
+  current click would put there (unit or building), or a plain frame
+  where nothing can go (or while another seat moves)."
   [view ui options coord]
   (let [player (get-in view [:turn :player])
         human? (or (not= :ai (:mode options)) (= player (:human-color options)))
@@ -78,8 +77,6 @@
       (if (and free? terrain (pos? (get-in view [:tokens player] 0)))
         (str "P-ghost-" (name (board/building-for terrain)) "-" p)
         "P-cursor-build")
-      (= :expand (:mode ui))
-      (if (and free? terrain) (str "P-ghost-unit-" p) "P-cursor-build")
       free? (str "P-ghost-unit-" p)
       :else (str "P-cursor-" p))))
 
@@ -145,8 +142,7 @@
              (and controller (not unit) (not building)) (str "  -  " (name controller) " land"))))))
 
 (def ^:private mode-help
-  {:build "Build: field = farm, forest = lumber mill, mountain = mine"
-   :expand "Expand: click just outside your domain's border to move it out"})
+  {:build "Build: field = farm, forest = lumber mill, mountain = mine"})
 
 (defn- message [view ui]
   (let [m (view/status-message view)
@@ -154,7 +150,6 @@
     (cond
       (seq m) m
       (= :build (:mode ui)) (str (mode-help :build) "  (" (get-in view [:tokens player]) " left)")
-      (= :expand (:mode ui)) (mode-help :expand)
       :else "")))
 
 (defn- player-entries [view options player]
@@ -197,7 +192,6 @@
               :text "Click place   WASD / drag / two fingers scroll   Wheel zoom   C centre\nN new game   2 3 4 players   H hot-seat"}]
        [:hud {:key :tile :name "HUDTile" :text (tile-info view (:hover ui))}]]
       (button :build "BuildButton" "HUDBuild" "Build  (B)" :build ui overlay?)
-      (button :expand "ExpandButton" "HUDExpand" "Expand  (X)" :expand ui overlay?)
       (button :end-turn "EndTurnButton" "HUDEndTurn" "End turn  (E)" nil ui overlay?)
       [[:hud {:key :overlay :name "HandoffOverlay" :visible? overlay?}]
        [:hud {:key :handoff :name "HUDHandoff" :text (handoff-label view options) :visible? overlay?}]

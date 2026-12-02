@@ -367,20 +367,6 @@
                          :buildings {[8 8] :farm} :player :blue})]
         (is (= :garrisoned (:reason (game/place s [5 5]))))))))
 
-(deftest expand-moves-a-wall-outward
-  (let [s (scenario {:units (merge (zipmap (ring 3 7) (repeat :red)) {[19 19] :blue})
-                     :buildings {[5 5] :farm}})
-        r (game/expand s [5 2])]
-    (is (:ok? r))
-    (is (= [5 3] (:from r)))
-    (is (= :red (get-in r [:state :units [5 2] :owner])))
-    (is (nil? (get-in r [:state :units [5 3]])))
-    (is (= (inc (game/score s :red)) (game/score (:state r) :red)))
-    (testing "a move that opens the domain is refused"
-      (is (= :no-growth (:reason (game/expand s [2 3])))))
-    (testing "only beside a domain"
-      (is (= :no-growth (:reason (game/expand s [12 12])))))))
-
 (deftest domination-victory-after-round
   (is (= 120 (game/victory-points (scenario {}))))
   (is (= 72 (game/victory-points (scenario {:players 4}))))
@@ -455,9 +441,11 @@
     (let [s' (game/end-turn (scenario {:units {[4 4] :red [15 15] :blue}}))]
       (is (= 1 (get-in s' [:turn :structures-remaining]))))))
 
-(deftest there-are-no-walls
-  (let [s (scenario {:units {[4 4] :red [15 15] :blue}})]
-    (is (= :unknown-action (:reason (game/apply-action s [:wall [8 8]]))))))
+(deftest there-are-no-walls-or-expansions
+  (let [s (scenario {:units (merge (zipmap (ring 3 7) (repeat :red)) {[19 19] :blue})
+                     :buildings {[5 5] :farm}})]
+    (is (= :unknown-action (:reason (game/apply-action s [:wall [8 8]]))))
+    (is (= :unknown-action (:reason (game/apply-action s [:expand [5 2]]))))))
 
 (deftest buffs-go-to-the-adjacent-majority
   (testing "more units beside a farm than anyone else: it works, in a domain or not"

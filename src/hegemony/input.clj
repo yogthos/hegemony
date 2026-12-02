@@ -78,14 +78,12 @@
     (swap! state/ui assoc :hover coord)))
 
 (defn toggle-mode!
-  "Switch clicks to `mode` (:build or :expand), or back to placing
+  "Switch clicks to `mode` (:build), or back to placing
   units when it is already on."
   [mode]
   (swap! state/ui update :mode #(if (= % mode) nil mode)))
 
-(defn toggle-build! [] (toggle-mode! :build))
-
-(def ^:private button-mode {"BuildButton" :build "ExpandButton" :expand})
+(def ^:private button-mode {"BuildButton" :build})
 
 (defn activate! [{:keys [button coord]}]
   (let [view (state/view)
@@ -224,7 +222,6 @@
   (when (edge-pressed? "LEFTMOUSE")
     (click!))
   (when (edge-pressed? "BKEY") (toggle-mode! :build))
-  (when (edge-pressed? "XKEY") (toggle-mode! :expand))
   (when (edge-pressed? "ESCKEY")
     (swap! state/ui assoc :mode nil))
   ;; keys, screen edges and right-drag scroll; the wheel zooms

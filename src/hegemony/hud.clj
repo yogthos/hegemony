@@ -22,11 +22,11 @@
               (and (= :ai mode) (= player human-color)) "YOUR TURN"
               (contains? (ai-colors options) player) (str team " (AI) IS MOVING")
               :else (str team "'S TURN"))
-     ;; what is left of the turn: units, and the one build or expand
+     ;; what is left of the turn: units, and the one build
      :detail (str "Round " round "   ·   "
                   (str/join "  +  " (cond-> []
                                       (pos? (or placements-remaining 0)) (conj (plural placements-remaining "unit"))
-                                      (pos? (or structures-remaining 0)) (conj "build or expand"))))}))
+                                      (pos? (or structures-remaining 0)) (conj "1 build"))))}))
 
 (def ^:private kind-plural {:farm "farms" :mine "mines" :lumber-mill "lumber mills"})
 
@@ -55,16 +55,6 @@
                 (conj (str "Left: " (plural (or tokens 0) "building"))))}))
 
 ;; --- camera ------------------------------------------------------------------
-
-(def zoom-levels
-  "Orthographic scales of the cameras on the rig. UPBGE ignores ortho_scale
-  changes at runtime, so zooming switches between pre-built cameras."
-  [14.0 18.0 22.0 28.0 36.0])
-
-(def default-zoom 2)
-
-(defn step-zoom [index delta]
-  (max 0 (min (dec (count zoom-levels)) (+ index delta))))
 
 ;; Zoom is the camera's orthographic scale (the width of ground in view),
 ;; set on the running camera every frame, so it can change smoothly.

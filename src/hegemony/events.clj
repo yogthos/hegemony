@@ -52,7 +52,7 @@
            (or (nil? (:winner state)) (player? (:winner state)) (= :draw (:winner state)))))))
 
 (defn apply-command [game-state handoff? [command & args]]
-  (if (and handoff? (contains? #{:place :build :expand :end-turn} command))
+  (if (and handoff? (contains? #{:place :build :end-turn} command))
     {:state game-state
      :result {:ok? false :reason :handoff}
      :handoff? true}
@@ -65,7 +65,7 @@
                      true
                      handoff?)})
 
-      (:build :expand)
+      :build
       (let [result (game/apply-action game-state [command (first args)])]
         {:state (:state result)
          :result (dissoc result :state)

@@ -4,7 +4,7 @@
   The policy scores candidate actions from local shape: captures, saving
   groups in atari, sealing domains (shape/closers), closing gaps in unit
   lines, garrisoning threatened domains, invading weak ones, placing
-  structures in pockets, and expansions. The value head
+  and structures in pockets. The value head
   scores a position from points, nearly enclosed land (shape/potential),
   income, armament, units and liberties, against the strongest rival."
   (:require [hegemony.ai.shape :as shape]
@@ -190,28 +190,6 @@
                  (contains? pocket coord) (+ want (pocket coord))
                  :else (+ want (* 1.5 (- mine theirs))))]))))
 
-(defn- expand-scores
-  "Tiles just outside a straight stretch of one of our domains' borders,
-  where stepping the border unit out should keep the domain closed."
-  [state player revealed]
-  (let [b (:board state)
-        units (:units state)
-        solid? (fn [c] (or (not (board/in-bounds? b c))
-                           (= player (get-in units [c :owner]))))]
-    (distinct
-      (for [d (get-in state [:analysis :domains])
-            :when (= player (:owner d))
-            [mx my :as m] (:members d)
-            :when (not (contains? (:garrison d) m))
-            [dx dy] [[1 0] [-1 0] [0 1] [0 -1]]
-            :let [t [(+ mx dx) (+ my dy)]
-                  behind [(- mx dx) (- my dy)]]
-            :when (and (board/in-bounds? b t) (contains? revealed t) (free? state t)
-                       (contains? (:tiles d) behind)
-                       ;; both sides of the moving unit stay closed
-                       (solid? [(+ mx dy) (+ my dx)]) (solid? [(- mx dy) (- my dx)]))]
-        [t 4.0]))))
-
 (defn- framework-delta
   "How much a blocking piece at `coord` grows `player`'s nearly enclosed
   land against the best rival's (shape/potential before and after)."
@@ -255,8 +233,7 @@
              all (sort-by (fn [c] [(- (:score c)) (:action c)])
                           (concat (top :place 12 places)
                                   (when structure?
-                                    (concat (top :build 4 (build-scores state player revealed))
-                                            (top :expand 3 (expand-scores state player revealed))))))
+                                    (concat (top :build 4 (build-scores state player revealed))))))
              weights (map #(Math/exp (/ (:score %) 6.0)) all)
              total (+ 0.01 (reduce + weights))]
          (conj (mapv (fn [c w] (assoc c :prior (/ w total))) all weights)

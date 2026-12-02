@@ -76,11 +76,10 @@
   {:occupied "That tile is taken"
    :suicide "Those units would have no liberties"
    :garrisoned "That domain's garrison is too strong to enter"
-   :no-growth "No domain of yours can grow onto that tile"
    :hidden "Reveal a tile before building there"
    :no-tokens "No building tokens left"
    :no-placements "You have placed your unit this turn"
-   :no-structure-action "You have already built or expanded this turn"
+   :no-structure-action "You have already built this turn"
    :game-over "The game is over"
    :handoff "Pass the device first"
    :not-human-turn "Wait for the AI"})

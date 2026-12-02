@@ -156,7 +156,7 @@
     world))
 
 (def camera-rotation [(Math/toRadians 52.0) 0.0 (Math/toRadians 38.0)])
-(def camera-ortho 22.0)
+(def camera-ortho hud/default-ortho)
 (def ^:private camera-distance 40.0)
 
 (defn camera-location
@@ -167,13 +167,6 @@
          fwd [(* -1 (Math/sin rz) (Math/sin rx)) (* (Math/cos rz) (Math/sin rx)) (- (Math/cos rx))]
          d camera-distance]
      [(- tx (* d (nth fwd 0))) (- ty (* d (nth fwd 1))) (- (* d (nth fwd 2)))])))
-
-(defn zoom-camera-name
-  "The rig camera for zoom level `index`; the default level is the rig itself."
-  [index]
-  (if (= index hud/default-zoom)
-    camera-name
-    (str camera-name "-" (long (nth hud/zoom-levels index)))))
 
 (defn- camera-object! [name ortho]
   (let [camera (or (bpy/object name)
@@ -186,19 +179,14 @@
     camera))
 
 (defn- ensure-camera!
-  "The rig: the default camera, plus one child camera per other zoom level
-  sharing its transform."
+  "The scene camera. Zoom changes its ortho scale while the game runs."
   []
+  (doseq [n ["HegemonyCamera-14" "HegemonyCamera-18" "HegemonyCamera-28" "HegemonyCamera-36"]]
+    (remove-object! n))
   (let [camera (camera-object! camera-name camera-ortho)]
     (b/set! camera "location" (camera-location))
     (b/set! camera "rotation_euler" camera-rotation)
     (b/set! (b/root) "camera" camera)
-    (doseq [i (range (count hud/zoom-levels))
-            :when (not= i hud/default-zoom)]
-      (let [child (camera-object! (zoom-camera-name i) (nth hud/zoom-levels i))]
-        (b/set! child "parent" camera)
-        (b/set! child "location" [0 0 0])
-        (b/set! child "rotation_euler" [0 0 0])))
     camera))
 
 (defn- ensure-sun! []
@@ -245,10 +233,8 @@
      "HUDMessage" [:label [0 -4.45 -10] 0.4 :hud-accent]
      "HUDHelp" [:label [-10.75 -5.75 -10] 0.3 :hud-text]
      "HUDTile" [:label [10.6 -3.75 -10] 0.36 :hud-text]
-     "BuildButton" [:panel [2.0 -5.38 -10] [3.4 0.8] :hud-panel]
-     "HUDBuild" [:label [2.0 -5.45 -9.8] 0.38 :hud-text]
-     "ExpandButton" [:panel [5.6 -5.38 -10] [3.4 0.8] :hud-panel]
-     "HUDExpand" [:label [5.6 -5.45 -9.8] 0.38 :hud-text]
+     "BuildButton" [:panel [5.6 -5.38 -10] [3.4 0.8] :hud-panel]
+     "HUDBuild" [:label [5.6 -5.45 -9.8] 0.38 :hud-text]
      "EndTurnButton" [:panel [9.2 -5.38 -10] [3.4 0.8] :hud-panel]
      "HUDEndTurn" [:label [9.2 -5.45 -9.8] 0.38 :hud-text]
      ;; overlays
@@ -271,7 +257,7 @@
             entry))))
 
 (def ^:private retired-hud ["HUDStats" "HUDBonuses" "HUDSeed" "TopLeftPanel" "TopRightPanel"
-                            "WallButton" "HUDWall" "P-wall" "P-ghost-wall"])
+                            "WallButton" "HUDWall" "P-wall" "P-ghost-wall" "ExpandButton" "HUDExpand"])
 
 (def ^:private align-of
   (merge {"HUDHelp" "LEFT" "HUDAI" "LEFT" "HUDTile" "RIGHT"}

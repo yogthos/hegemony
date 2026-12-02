@@ -114,13 +114,7 @@
     (let [s (scenario {:units (merge (zipmap (disj (ring 3 9) [6 3]) (repeat :red)) {[15 15] :blue})
                        :buildings {[6 6] :farm}})]
       (is (some #{[:place [6 3]]} (map :action (policy/candidate-actions s))))
-      (is (not-any? #(= :wall (first (:action %))) (policy/candidate-actions s)))))
-  (testing "stepping a straight border outward"
-    (let [s (scenario {:units (merge (zipmap (ring 3 9) (repeat :red)) {[15 15] :blue})
-                       :buildings {[6 6] :farm}})
-          expands (filter #(= :expand (first (:action %))) (policy/candidate-actions s))]
-      (is (seq expands))
-      (is (every? #(:ok? (game/apply-action s (:action %))) expands))))
+      (is (every? #{:place :build :end-turn} (map (comp first :action) (policy/candidate-actions s))))))
   (testing "garrisoning a domain under siege"
     (let [s (scenario {:units (merge (zipmap (ring 2 14) (repeat :red)) {[8 15] :blue [9 15] :blue})
                        :buildings {[8 8] :farm}})
