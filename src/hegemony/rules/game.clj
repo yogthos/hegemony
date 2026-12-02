@@ -1,6 +1,6 @@
 (ns hegemony.rules.game
-  "Turn flow for two to four players: unit, building and wall placement,
-  domain expansion, income, scoring and victory."
+  "Turn flow for two to four players: unit and building placement, domain
+  expansion, income, scoring and victory."
   (:require [hegemony.rules.board :as board]
             [hegemony.rules.placement :as placement]
             [hegemony.rules.regions :as regions]))
@@ -27,12 +27,12 @@
   (if (get-in state [:armed player]) 2 1))
 
 (defn controlled-buildings
-  "`player`'s buildings of `kind` that work: those inside one of their
-  domains. A building held only by force scores its tile but gives no buff."
+  "`player`'s working buildings of `kind`: those where they have more units
+  orthogonally beside it than anyone else. A tie works for nobody."
   [state player kind]
   (count (filter (fn [[coord {k :kind}]]
                    (and (= kind k)
-                        (= player (:owner (regions/domain-at (:analysis state) coord)))))
+                        (= player (get-in state [:analysis :buildings coord :owner]))))
                  (:buildings state))))
 
 (defn controlled-count
@@ -83,8 +83,8 @@
                                 (pos? (controlled-buildings state p :lumber-mill)))]))
         (players state)))
 
-(defn- analyze [state units buildings walls]
-  (regions/analyze (:board state) units buildings (:castles state {}) walls
+(defn- analyze [state units buildings]
+  (regions/analyze (:board state) units buildings (:castles state {})
                    (:armed state) (set (active-players state))))
 
 (defn recompute
@@ -92,22 +92,17 @@
   armament for the next action. One action of delay breaks the circle
   between strength, building control and armament."
   [state]
-  (let [state' (assoc state :analysis (analyze state (:units state) (:buildings state)
-                                               (:walls state #{})))]
+  (let [state' (assoc state :analysis (analyze state (:units state) (:buildings state)))]
     (assoc state' :armed (armed-from state'))))
 
 (defn normalize
   "Fill keys that older saved states lack."
   [state]
-  (let [ps (players state)
-        walls-each (get-in state [:config :wall-tokens]
-                           (:wall-tokens board/default-config))]
-    (cond-> state
+  (let [ps (players state)]
+    (cond-> (dissoc state :walls :wall-tokens)
       (nil? (:players state)) (assoc :players ps)
       (nil? (:castles state)) (assoc :castles {})
-      (nil? (:walls state)) (assoc :walls #{})
-      (nil? (:out state)) (assoc :out #{})
-      (nil? (:wall-tokens state)) (assoc :wall-tokens (zipmap ps (repeat walls-each))))))
+      (nil? (:out state)) (assoc :out #{}))))
 
 (defn settle
   "Recompute until armament is stable (for loaded scenarios)."
@@ -118,7 +113,7 @@
 
 (defn supply-fn [state]
   (regions/supply-fn (:buildings state) (get-in state [:analysis :buildings])
-                     (:castles state {}) (:walls state #{})))
+                     (:castles state {})))
 
 (defn new-game [config seed]
   (let [generated (board/generate-board config seed)
@@ -132,7 +127,6 @@
        :board generated
        :players ps
        :castles (into {} (map (fn [[p c]] [c p])) starts)
-       :walls #{}
        :out #{}
        :units (into {} (map (fn [[p c]] [c {:owner p}])) first-units)
        :buildings {}
@@ -145,7 +139,6 @@
                                       (set (board/coords generated)))]))
                        ps)
        :tokens (zipmap ps (repeat (:building-tokens config)))
-       :wall-tokens (zipmap ps (repeat (:wall-tokens config)))
        :armed (zipmap ps (repeat false))
        :analysis {}
        :turn {:player (:initial-player generated) :round 1 :placements-remaining 1
@@ -225,18 +218,17 @@
                                :structures-remaining 1}))))))
 
 (defn- structure-left?
-  "Can the current player still take a structure action (build, wall or
-  expand)? With no buildings or walls in hand an expand is still possible,
-  but it does not hold the turn open: expand before the last unit."
+  "Can the current player still take a structure action (build or
+  expand)? With no buildings in hand an expand is still possible, but it
+  does not hold the turn open: expand before the last unit."
   [state]
   (let [player (get-in state [:turn :player])]
     (and (pos? (get-in state [:turn :structures-remaining] 0))
-         (or (pos? (get-in state [:tokens player] 0))
-             (pos? (get-in state [:wall-tokens player] 0))))))
+         (pos? (get-in state [:tokens player] 0)))))
 
 (defn- finish-action
   "Use up one action from `slot` (:placements-remaining for a unit,
-  :structures-remaining for a build, wall or expand); the turn ends when
+  :structures-remaining for a build or expand); the turn ends when
   nothing is left to do."
   [state slot]
   (let [state' (update-in state [:turn slot] (fnil dec 1))]
@@ -248,8 +240,7 @@
 (defn- occupied? [state coord]
   (or (contains? (:units state) coord)
       (contains? (:buildings state) coord)
-      (contains? (:castles state) coord)
-      (contains? (:walls state) coord)))
+      (contains? (:castles state) coord)))
 
 (defn- precheck [state coord slot]
   (cond
@@ -270,27 +261,26 @@
 ;; --- actions ---------------------------------------------------------------
 
 (defn- resolve-captures
-  "Apply captures after `player` changes the board to `units`, `buildings`
-  and `walls`. Every other player's dead groups go first, as in Go; then
+  "Apply captures after `player` changes the board to `units` and
+  `buildings`. Every other player's dead groups go first, as in Go; then
   the player's own. Checks the whole board, since a building changing
   hands can cost a distant group its liberty."
-  ([state units buildings player] (resolve-captures state units buildings (:walls state #{}) player))
-  ([state units buildings walls player]
-   (let [b (:board state)
-         limit (get-in state [:config :open-region-limit])
-         castles (:castles state {})
-         supply-for (fn [us] (regions/supply-fn buildings
-                                                (regions/building-control
-                                                  b us buildings #(strength state %))
-                                                castles walls))
-         others (remove #{player} (players state))
-         enemy-dead (into #{} (mapcat #(placement/dead-units b units (supply-for units) % limit))
-                          others)
-         remaining (apply dissoc units enemy-dead)
-         own-dead (placement/dead-units b remaining (supply-for remaining) player limit)]
-     {:units (apply dissoc remaining own-dead)
-      :captured enemy-dead
-      :own-dead own-dead})))
+  [state units buildings player]
+  (let [b (:board state)
+        limit (get-in state [:config :open-region-limit])
+        castles (:castles state {})
+        supply-for (fn [us] (regions/supply-fn buildings
+                                               (regions/building-control
+                                                 b us buildings #(strength state %))
+                                               castles))
+        others (remove #{player} (players state))
+        enemy-dead (into #{} (mapcat #(placement/dead-units b units (supply-for units) % limit))
+                         others)
+        remaining (apply dissoc units enemy-dead)
+        own-dead (placement/dead-units b remaining (supply-for remaining) player limit)]
+    {:units (apply dissoc remaining own-dead)
+     :captured enemy-dead
+     :own-dead own-dead}))
 
 (defn- reveal [state player coord]
   (update-in state [:revealed player]
@@ -340,29 +330,6 @@
             {:ok? true :state state :kind kind :captured (:captured result)
              :turn-ended? turn-ended?}))))))
 
-(defn wall
-  "Spend a wall token on a revealed tile outside every domain. Walls are
-  neutral: they close an area for whoever borders it, and they give no
-  liberty to anyone."
-  [state coord]
-  (let [player (get-in state [:turn :player])]
-    (if-let [reason (or (precheck state coord :structures-remaining)
-                        (when-not (pos? (get-in state [:wall-tokens player] 0)) :no-walls)
-                        (when-not (contains? (get-in state [:revealed player]) coord) :hidden)
-                        (when (regions/domain-at (:analysis state) coord) :in-domain))]
-      {:ok? false :reason reason :state state}
-      (let [walls (conj (:walls state #{}) coord)
-            result (resolve-captures state (:units state) (:buildings state) walls player)]
-        (if (seq (:own-dead result))
-          {:ok? false :reason :suicide :state state}
-          (let [state' (-> state
-                           (assoc :units (:units result) :walls walls)
-                           (update-in [:wall-tokens player] dec)
-                           (update :history conj [:wall player coord (:captured result)])
-                           recompute)
-                {:keys [state turn-ended?]} (finish-action state' :structures-remaining)]
-            {:ok? true :state state :captured (:captured result) :turn-ended? turn-ended?}))))))
-
 (defn expansions
   "Ways `player` can expand onto `coord`: one of their domain's members
   beside it steps out onto it, and the tile it leaves joins the domain.
@@ -405,13 +372,12 @@
         {:ok? false :reason :no-growth :state state}))))
 
 (defn apply-action
-  "[:place c] | [:build c] | [:wall c] | [:expand c] | [:end-turn] → result
+  "[:place c] | [:build c] | [:expand c] | [:end-turn] → result
   map with :state."
   [state [kind coord]]
   (case kind
     :place (place state coord)
     :build (build state coord)
-    :wall (wall state coord)
     :expand (expand state coord)
     :end-turn {:ok? true :state (end-turn state) :turn-ended? true}
     {:ok? false :reason :unknown-action :state state}))

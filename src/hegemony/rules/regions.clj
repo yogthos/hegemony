@@ -2,18 +2,19 @@
   "Correlation of forces and domains.
 
   Force is the sum of the strengths of a player's units orthogonally
-  adjacent to a building; the strictly greatest force controls it.
+  adjacent to a building; the strictly greatest force controls it and gets
+  its buff. A tie controls nothing.
 
   Land is scored by domains, after Klaus Teuber's Domaine. For a player P,
-  take the connected areas of tiles that hold neither P's units nor walls.
+  take the connected areas of tiles that do not hold P's units.
   Such an area is a domain of P when it holds no other player's units, no
   other active player's castle, at least one structure (a building or a
   castle) and at least one of P's units borders it. A domain belongs to P
   whole, at any size, together with the units bordering it, corners
   included (its members).
 
-  Members whose eight neighbours all lie in the domain, in P's units or in
-  walls are its garrison; the rest are its outer wall. Another player may
+  Members whose eight neighbours all lie in the domain or in P's units are
+  its garrison; the rest are its outer wall. Another player may
   only enter a domain when the strength of their units pressing on its
   members exceeds the garrison's (see `breach?`)."
   (:require [hegemony.rules.board :as board]))
@@ -43,13 +44,11 @@
 
 (defn supply-fn
   "Liberty predicate for placement/liberties: plain ground supplies
-  everyone, a building only its controller, a castle only its owner, and a
-  wall nobody."
-  ([buildings control] (supply-fn buildings control {} #{}))
-  ([buildings control castles walls]
+  everyone, a building only its controller, a castle only its owner."
+  ([buildings control] (supply-fn buildings control {}))
+  ([buildings control castles]
    (fn [coord owner]
      (cond
-       (contains? walls coord) false
        (contains? castles coord) (= owner (get castles coord))
        (contains? buildings coord) (= owner (get-in control [coord :owner]))
        :else true))))
@@ -100,10 +99,9 @@
 (defn- player-regions
   "Every area of the board as seen by `player`, with why it is or is not a
   domain."
-  [board units buildings castles walls active player]
-  (let [own? #(= player (get-in units [% :owner]))
-        blocked? #(or (contains? walls %) (own? %))]
-    (for [tiles (components board blocked?)]
+  [board units buildings castles active player]
+  (let [own? #(= player (get-in units [% :owner]))]
+    (for [tiles (components board own?)]
       (let [foreign-unit? (some #(let [o (get-in units [% :owner])]
                                    (and o (not= o player)))
                                 tiles)
@@ -122,8 +120,7 @@
                          :else :domain)
             garrison (when (= :domain reason)
                        (into #{}
-                             (filter (fn [m] (every? #(or (contains? tiles %) (own? %)
-                                                          (contains? walls %))
+                             (filter (fn [m] (every? #(or (contains? tiles %) (own? %))
                                                      (around board m))))
                              members))]
         {:owner (when (= :domain reason) player)
@@ -140,21 +137,21 @@
 
   :control maps every tile to the player scoring it (nil for nobody):
   domain tiles and members, plus buildings outside any domain for whoever
-  controls them by force. :domains lists the domains, :regions every area
-  examined (for explanations and the AI), :domain-at indexes domain tiles."
-  [board units buildings castles walls armed active]
+  controls them by force. :buildings gives each building's controller by
+  force (who gets its buff) and whether it lies in a domain. :domains lists
+  the domains, :regions every area examined (for explanations and the AI),
+  :domain-at indexes domain tiles."
+  [board units buildings castles armed active]
   (let [strength (fn [player] (if (get armed player) 2 1))
         by-force (building-control board units buildings strength)
-        regions (vec (mapcat #(player-regions board units buildings castles walls active %)
+        regions (vec (mapcat #(player-regions board units buildings castles active %)
                              active))
         domains (filterv :owner regions)
         domain-at (into {} (for [[i d] (map-indexed vector domains) c (:tiles d)] [c i]))
         owner-at (fn [c] (some->> (domain-at c) (nth domains) :owner))
         buildings-ctl (into {}
                             (map (fn [[c ctl]]
-                                   [c (if-let [o (owner-at c)]
-                                        (assoc ctl :owner o :domain? true)
-                                        ctl)]))
+                                   [c (cond-> ctl (owner-at c) (assoc :domain? true))]))
                             by-force)
         control (-> (into {} (map (fn [c] [c nil])) (board/coords board))
                     (into (keep (fn [[c {:keys [owner]}]] (when owner [c owner]))) buildings-ctl)

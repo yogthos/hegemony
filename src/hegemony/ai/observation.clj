@@ -18,8 +18,6 @@
      :players (:seats projected)
      :out (or (:out state) #{})
      :castles (into {} (map (fn [[c k]] [c (:owner k)])) (:castles projected))
-     :walls (:walls projected)
-     :wall-tokens (:wall-tokens projected)
      :tokens (:tokens projected)
      :armed (get-in projected [:bonuses :armed?])
      :revealed (:revealed projected)

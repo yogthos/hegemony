@@ -25,7 +25,7 @@
                           :hud-red-panel :hud-blue-panel :hud-green-panel :hud-yellow-panel
                           :red-text :blue-text :green-text :yellow-text :hud-dim})
 
-(def ^:private ghost #{:ghost-red :ghost-blue :ghost-green :ghost-yellow :ghost-wall})
+(def ^:private ghost #{:ghost-red :ghost-blue :ghost-green :ghost-yellow})
 
 (defn material-name [k] (str "H-" (name k)))
 
@@ -245,10 +245,8 @@
      "HUDMessage" [:label [0 -4.45 -10] 0.4 :hud-accent]
      "HUDHelp" [:label [-10.75 -5.75 -10] 0.3 :hud-text]
      "HUDTile" [:label [10.6 -3.75 -10] 0.36 :hud-text]
-     "BuildButton" [:panel [-1.6 -5.38 -10] [3.4 0.8] :hud-panel]
-     "HUDBuild" [:label [-1.6 -5.45 -9.8] 0.38 :hud-text]
-     "WallButton" [:panel [2.0 -5.38 -10] [3.4 0.8] :hud-panel]
-     "HUDWall" [:label [2.0 -5.45 -9.8] 0.38 :hud-text]
+     "BuildButton" [:panel [2.0 -5.38 -10] [3.4 0.8] :hud-panel]
+     "HUDBuild" [:label [2.0 -5.45 -9.8] 0.38 :hud-text]
      "ExpandButton" [:panel [5.6 -5.38 -10] [3.4 0.8] :hud-panel]
      "HUDExpand" [:label [5.6 -5.45 -9.8] 0.38 :hud-text]
      "EndTurnButton" [:panel [9.2 -5.38 -10] [3.4 0.8] :hud-panel]
@@ -272,7 +270,8 @@
                        [(str "HUD" tag "Buffs") [:label [lx (+ py 0.32) -10] 0.34 :hud-text]]]]
             entry))))
 
-(def ^:private retired-hud ["HUDStats" "HUDBonuses" "HUDSeed" "TopLeftPanel" "TopRightPanel"])
+(def ^:private retired-hud ["HUDStats" "HUDBonuses" "HUDSeed" "TopLeftPanel" "TopRightPanel"
+                            "WallButton" "HUDWall" "P-wall" "P-ghost-wall"])
 
 (def ^:private align-of
   (merge {"HUDHelp" "LEFT" "HUDAI" "LEFT" "HUDTile" "RIGHT"}
@@ -416,20 +415,21 @@
       (b/set! obj "scale" (if visible? [1 1 1] [0 0 0])))))
 
 (defn apply-camera!
-  "Point the running game's camera rig at ground point `target`, activate
-  the camera for zoom level `zoom`, and scale the HUD root so the overlay
-  keeps its screen size."
-  [target zoom]
+  "Point the running game's camera at ground point `target` with
+  orthographic scale `ortho`, and scale the HUD root so the overlay keeps
+  its screen size."
+  [target ortho]
   (let [rig (bge/object camera-name)
-        k (/ (nth hud/zoom-levels zoom) camera-ortho)]
+        k (/ ortho camera-ortho)]
     (bge/move! rig (camera-location target))
     (bge/rotate-to! rig camera-rotation)
-    (bge/camera! (bge/object (zoom-camera-name zoom)))
+    (bge/ortho! rig ortho)
+    (bge/camera! rig)
     (bge/scale! (bge/object hud-root) [k k k])
     true))
 
 (defn reset-camera! []
   (if (game/running?)
-    (apply-camera! board-center hud/default-zoom)
+    (apply-camera! board-center hud/default-ortho)
     (ensure-camera!))
   true)

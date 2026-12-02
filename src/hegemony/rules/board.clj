@@ -31,8 +31,6 @@
    ;; castles, one per side; each is a quarter turn from the previous seat
    :starts {:red [10 2] :green [17 10] :blue [9 17] :yellow [2 9]}
    :building-tokens 6
-   ;; neutral walls each player may place (Domaine's borders)
-   :wall-tokens 6
    ;; target share of mountain and forest; the rest is field
    :terrain-share {:mountain 0.24 :forest 0.32}
    :fairness {:radius 5 :min-each 4}

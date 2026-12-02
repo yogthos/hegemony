@@ -22,10 +22,9 @@
         unit (get-in view [:units coord])
         building (get-in view [:buildings coord])
         castle (get-in view [:castles coord])
-        wall? (contains? (:walls view) coord)
         controller (get-in view [:control coord])
         turn (fn [salt] [0 0 (* 2.0 Math/PI (hash01 coord salt))])
-        bare? (and (nil? unit) (nil? building) (nil? castle) (not wall?))]
+        bare? (and (nil? unit) (nil? building) (nil? castle))]
     (cond-> (if terrain
               [[:piece {:key [:tile coord] :prefab (str "P-tile-" (name terrain))
                         :location [x y 0]}]]
@@ -42,9 +41,6 @@
       (conj [:piece {:key [:deco coord] :prefab (str "P-deco-" (name terrain))
                      :location [x y 0] :rotation (turn 2)
                      :scale (let [s (+ 0.85 (* 0.3 (hash01 coord 3)))] [s s s])}])
-
-      (and terrain wall?)
-      (conj [:piece {:key [:wall coord] :prefab "P-wall" :location [x y 0]}])
 
       (and terrain unit)
       (conj [:piece {:key [:unit coord]
@@ -66,14 +62,14 @@
 
 (defn- placement-preview
   "Prefab for the pointer at `coord`: a translucent copy of what the
-  current click would put there (unit, building, wall or the unit an
+  current click would put there (unit, building or the unit an
   expansion moves), or a plain frame where nothing can go (or while
   another seat moves)."
   [view ui options coord]
   (let [player (get-in view [:turn :player])
         human? (or (not= :ai (:mode options)) (= player (:human-color options)))
         free? (not (or (get-in view [:units coord]) (get-in view [:buildings coord])
-                       (get-in view [:castles coord]) (contains? (:walls view) coord)))
+                       (get-in view [:castles coord])))
         terrain (get-in view [:terrain coord])
         p (name player)]
     (cond
@@ -82,8 +78,6 @@
       (if (and free? terrain (pos? (get-in view [:tokens player] 0)))
         (str "P-ghost-" (name (board/building-for terrain)) "-" p)
         "P-cursor-build")
-      (= :wall (:mode ui))
-      (if (and free? terrain (pos? (get-in view [:wall-tokens player] 0))) "P-ghost-wall" "P-cursor-build")
       (= :expand (:mode ui))
       (if (and free? terrain) (str "P-ghost-unit-" p) "P-cursor-build")
       free? (str "P-ghost-unit-" p)
@@ -141,7 +135,6 @@
            (when castle
              (str "  -  " (str/capitalize (name (:owner castle))) " castle"
                   (when (:ruin? castle) " (ruin)")))
-           (when (contains? (:walls view) coord) "  -  wall")
            (when building
              (str "  -  " (building-label (:kind building))
                   (if-let [o (:owner building)] (str " held by " (name o)) " (contested)")))
@@ -153,8 +146,7 @@
 
 (def ^:private mode-help
   {:build "Build: field = farm, forest = lumber mill, mountain = mine"
-   :wall "Wall: a neutral wall closes land for whoever borders it"
-   :expand "Expand: click just outside your domain's wall to move it out"})
+   :expand "Expand: click just outside your domain's border to move it out"})
 
 (defn- message [view ui]
   (let [m (view/status-message view)
@@ -162,7 +154,6 @@
     (cond
       (seq m) m
       (= :build (:mode ui)) (str (mode-help :build) "  (" (get-in view [:tokens player]) " left)")
-      (= :wall (:mode ui)) (str (mode-help :wall) "  (" (get-in view [:wall-tokens player]) " left)")
       (= :expand (:mode ui)) (mode-help :expand)
       :else "")))
 
@@ -206,7 +197,6 @@
               :text "Click place   WASD / drag / two fingers scroll   Wheel zoom   C centre\nN new game   2 3 4 players   H hot-seat"}]
        [:hud {:key :tile :name "HUDTile" :text (tile-info view (:hover ui))}]]
       (button :build "BuildButton" "HUDBuild" "Build  (B)" :build ui overlay?)
-      (button :wall "WallButton" "HUDWall" "Wall  (V)" :wall ui overlay?)
       (button :expand "ExpandButton" "HUDExpand" "Expand  (X)" :expand ui overlay?)
       (button :end-turn "EndTurnButton" "HUDEndTurn" "End turn  (E)" nil ui overlay?)
       [[:hud {:key :overlay :name "HandoffOverlay" :visible? overlay?}]

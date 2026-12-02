@@ -2,9 +2,9 @@
   "Hand-written stand-in for KataGo's policy and value networks.
 
   The policy scores candidate actions from local shape: captures, saving
-  groups in atari, sealing domains (shape/closers), closing gaps in wall
+  groups in atari, sealing domains (shape/closers), closing gaps in unit
   lines, garrisoning threatened domains, invading weak ones, placing
-  structures in pockets, neutral walls and expansions. The value head
+  structures in pockets, and expansions. The value head
   scores a position from points, nearly enclosed land (shape/potential),
   income, armament, units and liberties, against the strongest rival."
   (:require [hegemony.ai.shape :as shape]
@@ -28,12 +28,12 @@
 
 (defn- free? [state c]
   (not (or (contains? (:units state) c) (contains? (:buildings state) c)
-           (contains? (:castles state) c) (contains? (or (:walls state) #{}) c))))
+           (contains? (:castles state) c))))
 
 (defn- building-need
   "Value of adding `player` force next to the building at `coord`."
   [state player coord]
-  (let [{:keys [forces owner domain?]} (get-in state [:analysis :buildings coord])
+  (let [{:keys [forces owner]} (get-in state [:analysis :buildings coord])
         kind (get-in state [:buildings coord :kind])
         mine (get forces player 0)
         theirs (reduce max 0 (vals (dissoc forces player)))
@@ -42,7 +42,6 @@
         pairs? (and (#{:mine :lumber-mill} kind)
                     (not (get-in state [:armed player])))]
     (cond
-      domain? 0.0
       (= owner player) (if (= mine theirs) 0.0 (* 0.15 weight))
       (> (+ mine s) theirs) (* (if pairs? 1.6 1.2) weight)
       :else (* 0.3 weight))))
@@ -191,36 +190,13 @@
                  (contains? pocket coord) (+ want (pocket coord))
                  :else (+ want (* 1.5 (- mine theirs))))]))))
 
-(defn- wall-scores
-  "Walls that seal a domain for us more than for any rival, or take a
-  group's last liberty."
-  [state player revealed {:keys [closers rival-closers]}]
-  (when (pos? (get-in state [:wall-tokens player] 0))
-    (let [analysis (:analysis state)
-          groups (group-info state)
-          capture-at (reduce (fn [m {:keys [owner group liberties]}]
-                               (if (and (not= owner player) (= 1 (count liberties)))
-                                 (update m (first liberties) (fnil + 0) (count group))
-                                 m))
-                             {} groups)]
-      (for [coord (distinct (concat (keys closers) (keys capture-at)))
-            :when (and (contains? revealed coord) (free? state coord)
-                       (nil? (regions/domain-at analysis coord)))
-            :let [s (+ (* 1.1 (get closers coord 0))
-                       (* -1.0 (get rival-closers coord 0))
-                       (* 25.0 (get capture-at coord 0))
-                       -3.0)]
-            :when (pos? s)]
-        [coord s]))))
-
 (defn- expand-scores
-  "Tiles just outside a straight stretch of one of our domains' walls,
-  where stepping the wall out should keep the domain closed."
+  "Tiles just outside a straight stretch of one of our domains' borders,
+  where stepping the border unit out should keep the domain closed."
   [state player revealed]
   (let [b (:board state)
         units (:units state)
-        walls (or (:walls state) #{})
-        solid? (fn [c] (or (not (board/in-bounds? b c)) (contains? walls c)
+        solid? (fn [c] (or (not (board/in-bounds? b c))
                            (= player (get-in units [c :owner]))))]
     (distinct
       (for [d (get-in state [:analysis :domains])
@@ -239,10 +215,8 @@
 (defn- framework-delta
   "How much a blocking piece at `coord` grows `player`'s nearly enclosed
   land against the best rival's (shape/potential before and after)."
-  [state player rivals coord kind]
-  (let [after (if (= :wall kind)
-                (update state :walls (fnil conj #{}) coord)
-                (assoc-in state [:units coord] {:owner player}))
+  [state player rivals coord]
+  (let [after (assoc-in state [:units coord] {:owner player})
         diff (fn [s] (- (shape/potential s player)
                         (if (seq rivals) (reduce max (map #(shape/potential s %) rivals)) 0.0)))]
     (- (diff after) (diff state))))
@@ -252,7 +226,7 @@
   [state player scored n]
   (let [rivals (game/opponents state player)
         best (take n (sort-by (fn [[c s]] [(- s) c]) scored))]
-    (map (fn [[c s]] [c (+ s (* 0.8 (framework-delta state player rivals c :place)))]) best)))
+    (map (fn [[c s]] [c (+ s (* 0.8 (framework-delta state player rivals c)))]) best)))
 
 (defn candidate-actions
   "Top candidate actions for the player to move with normalized priors.
@@ -282,7 +256,6 @@
                           (concat (top :place 12 places)
                                   (when structure?
                                     (concat (top :build 4 (build-scores state player revealed))
-                                            (top :wall 3 (wall-scores state player revealed geometry))
                                             (top :expand 3 (expand-scores state player revealed))))))
              weights (map #(Math/exp (/ (:score %) 6.0)) all)
              total (+ 0.01 (reduce + weights))]

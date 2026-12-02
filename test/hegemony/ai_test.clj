@@ -83,7 +83,7 @@
         result (think s :red)
         after (:state (game/apply-action s (:action result)))]
     ;; sealing from one step outside also closes it, one tile larger
-    (is (contains? #{[:place [6 2]] [:place [6 3]] [:wall [6 2]] [:wall [6 3]]} (:action result)))
+    (is (contains? #{[:place [6 2]] [:place [6 3]]} (:action result)))
     (is (<= 52 (game/score after :red)))))
 
 (defn- play-turn
@@ -110,11 +110,12 @@
     (is (:ok? (game/apply-action s (:action result))))))
 
 (deftest policy-offers-domaine-actions
-  (testing "a wall that seals our domain"
+  (testing "a unit that seals our domain"
     (let [s (scenario {:units (merge (zipmap (disj (ring 3 9) [6 3]) (repeat :red)) {[15 15] :blue})
                        :buildings {[6 6] :farm}})]
-      (is (some #{[:wall [6 3]]} (map :action (policy/candidate-actions s))))))
-  (testing "stepping a straight wall outward"
+      (is (some #{[:place [6 3]]} (map :action (policy/candidate-actions s))))
+      (is (not-any? #(= :wall (first (:action %))) (policy/candidate-actions s)))))
+  (testing "stepping a straight border outward"
     (let [s (scenario {:units (merge (zipmap (ring 3 9) (repeat :red)) {[15 15] :blue})
                        :buildings {[6 6] :farm}})
           expands (filter #(= :expand (first (:action %))) (policy/candidate-actions s))]
@@ -123,7 +124,7 @@
   (testing "garrisoning a domain under siege"
     (let [s (scenario {:units (merge (zipmap (ring 2 14) (repeat :red)) {[8 15] :blue [9 15] :blue})
                        :buildings {[8 8] :farm}})
-          top (:action (first (policy/candidate-actions s)))
+          top (some #(when (= :place (first (:action %))) (:action %)) (policy/candidate-actions s))
           d (first (get-in s [:analysis :domains]))]
       (is (= :place (first top)))
       (is (contains? (:tiles d) (second top)) "the best move reinforces the domain"))))

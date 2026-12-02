@@ -40,7 +40,6 @@
                    buildings)
            (every? player? seats)
            (every? (fn [[c p]] (and (coordinate? board c) (player? p))) (:castles state))
-           (every? #(coordinate? board %) (:walls state))
            (every? (fn [p] (and (set? (get revealed p))
                                 (every? #(coordinate? board %) (get revealed p))))
                    seats)
@@ -53,7 +52,7 @@
            (or (nil? (:winner state)) (player? (:winner state)) (= :draw (:winner state)))))))
 
 (defn apply-command [game-state handoff? [command & args]]
-  (if (and handoff? (contains? #{:place :build :wall :expand :end-turn} command))
+  (if (and handoff? (contains? #{:place :build :expand :end-turn} command))
     {:state game-state
      :result {:ok? false :reason :handoff}
      :handoff? true}
@@ -66,7 +65,7 @@
                      true
                      handoff?)})
 
-      (:build :wall :expand)
+      (:build :expand)
       (let [result (game/apply-action game-state [command (first args)])]
         {:state (:state result)
          :result (dissoc result :state)

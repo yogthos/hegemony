@@ -292,16 +292,6 @@
         [(translate (rock 0.12 0.1 7 :rock) [0.05 -0.05 0.36])
          (translate (rock 0.08 0.08 11 :rock-light) [-0.1 0.08 0.36])]))))
 
-(defn wall-block
-  "A neutral stone wall filling a tile, with merlons along the top."
-  []
-  (let [m (fn [x y] (translate (box [0.16 0.16 0.12] :wall-stone) [x y 0.34]))]
-    (merge-parts
-      (box [0.84 0.84 0.34] :wall-stone)
-      (translate (box [0.86 0.86 0.03] :wall-cap) [0 0 0.31])
-      (for [x [-0.3 0 0.3] y [-0.3 0.3]] (m x y))
-      (for [y [0] x [-0.3 0.3]] (m x y)))))
-
 (defn prefabs
   "prefab-name → part."
   []
@@ -317,8 +307,6 @@
      "P-mine" (mine)
      "P-lumber-mill" (lumber-mill)
      "P-castle-ruin" (castle nil)
-     "P-wall" (wall-block)
-     "P-ghost-wall" (ghost (wall-block) :ghost-wall)
      "P-banner-none" (banner :cream)
      "P-cursor" (cursor :cursor)
      "P-cursor-build" (cursor :cursor-build)}
@@ -352,7 +340,7 @@
    :blue-cloth [0.16 0.42 0.92] :blue-dark [0.07 0.16 0.42]
    :green-cloth [0.20 0.68 0.30] :green-dark [0.06 0.28 0.12]
    :yellow-cloth [0.98 0.76 0.12] :yellow-dark [0.50 0.34 0.04]
-   :castle-stone [0.86 0.80 0.70] :wall-stone [0.66 0.62 0.58] :wall-cap [0.80 0.77 0.72]
+   :castle-stone [0.86 0.80 0.70]
    :skin [0.98 0.84 0.66] :metal [0.75 0.78 0.82] :gold [1.0 0.78 0.25]
    :wood [0.78 0.58 0.36] :thatch [0.92 0.74 0.32] :door [0.22 0.13 0.08]
    :wheat [0.95 0.82 0.38] :bark [0.50 0.33 0.20] :log-end [0.90 0.75 0.50]
@@ -363,7 +351,7 @@
    :water [0.02 0.26 0.40] :island [0.40 0.27 0.18]
    :hud-text [1.6 1.55 1.45] :hud-panel [0.05 0.06 0.13] :hud-accent [1.0 0.80 0.30]
    :ghost-red [1.0 0.45 0.32] :ghost-blue [0.42 0.66 1.0]
-   :ghost-green [0.45 1.0 0.5] :ghost-yellow [1.0 0.88 0.35] :ghost-wall [0.90 0.88 0.82]
+   :ghost-green [0.45 1.0 0.5] :ghost-yellow [1.0 0.88 0.35]
    :hud-red-panel [0.55 0.10 0.05] :hud-blue-panel [0.06 0.18 0.55]
    :hud-green-panel [0.06 0.38 0.12] :hud-yellow-panel [0.55 0.40 0.03]
    :red-text [1.8 0.55 0.35] :blue-text [0.55 0.85 2.0] :hud-dim [0.55 0.55 0.6]

@@ -68,10 +68,10 @@
                    (dec left) (inc i))
             buildings))))))
 
-(defn- without-dead [b units buildings castles walls opponents]
+(defn- without-dead [b units buildings castles opponents]
   (let [strength (fn [_] 1)
         control (regions/building-control b units buildings strength)
-        supply? (regions/supply-fn buildings control castles walls)]
+        supply? (regions/supply-fn buildings control castles)]
     (apply dissoc units (mapcat #(placement/dead-units b units supply? % nil) opponents))))
 
 (defn sample-state [observation seed]
@@ -80,7 +80,6 @@
         out (or (:out observation) #{})
         opponents (vec (remove #(or (= ai-color %) (contains? out %)) seats))
         castles (or (:castles observation) {})
-        walls (or (:walls observation) #{})
         terrain (sample-terrain observation seed)
         b {:width (:width observation) :height (:height observation)
            :starts (:starts observation)
@@ -93,7 +92,7 @@
                       (map-indexed vector opponents))
         units (merge units (:units observation))
         buildings (sample-buildings observation seed opponents units terrain)
-        units (without-dead b units buildings castles walls opponents)
+        units (without-dead b units buildings castles opponents)
         radius (get-in observation [:config :reveal-radius])
         revealed-by (fn [p] (reduce (fn [cells [c u]]
                                       (if (= p (:owner u))
@@ -106,8 +105,6 @@
                :players seats
                :out out
                :castles castles
-               :walls walls
-               :wall-tokens (or (:wall-tokens observation) {})
                :units units
                :buildings buildings
                :revealed (into {ai-color (:revealed observation)}

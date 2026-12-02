@@ -1,7 +1,7 @@
 {:jolt/min-version "0.8.31"
  :paths ["src"]
  :deps {jlt-commons/upbge-jolt {:git/url "https://github.com/jlt-commons/upbge-jolt"
-                                :git/sha "856037b8c70fa1844c4938d3373612dad0dc87cd"}
+                                :git/sha "f38812b7bf999cc9b5c9f97e3ff4edabb3efcb0b"}
         jolt-lang/glimmer {:git/url "https://github.com/jolt-lang/glimmer"
                            :git/sha "7f00d14d1b3c6239638d03780006c4a76fca379f"}
         domino-clj/domino {:git/url "https://github.com/domino-clj/domino"

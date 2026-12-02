@@ -34,7 +34,6 @@
      ;; castles are landmarks: everyone knows where every seat started
      :castles (into {} (map (fn [[c p]] [c {:owner p :ruin? (contains? out p)}]))
                     (:castles state))
-     :walls (into #{} (filter #(contains? revealed %)) (:walls state))
      :control (visible (get-in state [:analysis :control]))
      ;; domain facts for the tiles in view (tile info, previews)
      :domains (into {}
@@ -46,14 +45,12 @@
                       [c info]))
      :turn (select-keys (:turn state) [:player :round :placements-remaining :structures-remaining])
      :tokens (:tokens state)
-     :wall-tokens (:wall-tokens state)
      ;; public standing for every seat; building details only for the viewer
      :players (into {}
                     (map (fn [p]
                            [p (cond-> {:armed? (boolean (get-in state [:armed p]))
                                        :income (game/income state p)
                                        :tokens (get-in state [:tokens p])
-                                       :walls (get-in state [:wall-tokens p] 0)
                                        :points (game/score state p)
                                        :monopolies (game/monopolies state p)
                                        :out? (contains? out p)}
@@ -79,13 +76,11 @@
   {:occupied "That tile is taken"
    :suicide "Those units would have no liberties"
    :garrisoned "That domain's garrison is too strong to enter"
-   :in-domain "Walls cannot go inside a domain"
-   :no-walls "No walls left"
    :no-growth "No domain of yours can grow onto that tile"
    :hidden "Reveal a tile before building there"
    :no-tokens "No building tokens left"
    :no-placements "You have placed your unit this turn"
-   :no-structure-action "You have already built, walled or expanded this turn"
+   :no-structure-action "You have already built or expanded this turn"
    :game-over "The game is over"
    :handoff "Pass the device first"
    :not-human-turn "Wait for the AI"})

@@ -1,29 +1,28 @@
 (ns hegemony.ai.shape
   "Domain-building geometry for the AI.
 
-  `closers` finds the tiles where one more blocking piece (a unit or a
-  wall) would seal off a new domain: articulation points of the area a
+  `closers` finds the tiles where one more unit would seal off a new
+  domain: articulation points of the area a
   player does not block, whose removal cuts off a piece holding a structure
   and no rival. `potential` estimates land a player has nearly enclosed, by
-  treating one- and two-tile gaps in their wall lines as closed, the way a
+  treating one- and two-tile gaps in their unit lines as closed, the way a
   Go player reads a framework."
   (:require [hegemony.rules.board :as board]
             [hegemony.rules.regions :as regions]))
 
 (defn- blocker-fns [state player]
   (let [units (:units state)
-        walls (or (:walls state) #{})
         castles (or (:castles state) {})
         buildings (:buildings state)
         out (or (:out state) #{})]
-    {:blocked? (fn [c] (or (contains? walls c) (= player (get-in units [c :owner]))))
+    {:blocked? (fn [c] (= player (get-in units [c :owner])))
      :rival? (fn [c] (let [o (get-in units [c :owner])
                            k (get castles c)]
                        (or (and o (not= o player))
                            (and k (not= k player) (not (contains? out k))))))
      :structure? (fn [c] (or (contains? buildings c) (contains? castles c)))
      :empty? (fn [c] (not (or (contains? units c) (contains? buildings c)
-                              (contains? castles c) (contains? walls c))))}))
+                              (contains? castles c))))}))
 
 (defn closers
   "{coord gain} for empty tiles where `player` placing a blocking piece
@@ -106,7 +105,7 @@
 
 (defn- gap?
   "Is empty tile `c` a one- or two-tile gap in a line of `player`'s
-  blockers (units, walls or the board edge) along x or y?"
+  blockers (units or the board edge) along x or y?"
   [b blocker? [x y]]
   (let [hit? (fn [c] (or (not (board/in-bounds? b c)) (blocker? c)))]
     (some (fn [[dx dy]]
@@ -117,20 +116,20 @@
           [[1 0] [0 1]])))
 
 (defn gaps
-  "Empty tiles that are short gaps in `player`'s wall lines; plain board
+  "Empty tiles that are short gaps in `player`'s unit lines; plain board
   edge on both sides does not count."
   [state player]
   (let [b (:board state)
         {:keys [blocked? empty?]} (blocker-fns state player)]
     (into #{}
           (filter #(and (empty? %) (gap? b blocked? %)
-                        ;; two units' worth of wall must be nearby, so the
+                        ;; a unit must be nearby, so the
                         ;; empty board edge is not a framework
                         (some blocked? (board/neighbors b %))))
           (board/coords b))))
 
 (defn potential
-  "Tiles `player` has nearly enclosed: areas closed by their units, walls,
+  "Tiles `player` has nearly enclosed: areas closed by their units,
   the board edge and short gaps, holding no rival and at most `cap` tiles.
   Areas without a structure count half (a building can still go in)."
   ([state player] (potential state player 150))

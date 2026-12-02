@@ -13,8 +13,8 @@
 (defn scenario
   "A fresh game on an all-`terrain` board with exactly the given units and
   buildings, everything revealed to both players, red to move."
-  [{:keys [units buildings castles walls terrain overrides player placements structures
-           tokens wall-tokens round players]
+  [{:keys [units buildings castles terrain overrides player placements structures
+           tokens round players]
     :or {terrain :field player :red placements 1 structures 1 round 2 players 2}}]
   (let [base (game/new-game (assoc config :players players) 7)
         seats (board/seats-for players)
@@ -27,10 +27,8 @@
              :units (into {} (map (fn [[c o]] [c {:owner o}])) units)
              :buildings (into {} (map (fn [[c k]] [c {:kind k}])) buildings)
              :castles (or castles {})
-             :walls (set walls)
              :revealed (zipmap seats (repeat coords))
              :tokens (or tokens (zipmap seats (repeat 6)))
-             :wall-tokens (or wall-tokens (zipmap seats (repeat 6)))
              :turn {:player player :round round :placements-remaining placements
                     :structures-remaining structures}))))
 
@@ -85,7 +83,7 @@
 (deftest view-shows-both-players-public-buffs
   (let [s (scenario {:units (merge (zipmap (ring 0 4) (repeat :red))
                                    (zipmap (ring 12 16) (repeat :blue)))
-                     :buildings {[1 1] :mine [3 3] :lumber-mill [14 14] :farm}})
+                     :buildings {[1 1] :mine [3 3] :lumber-mill [13 13] :farm}})
         v (view/project s :blue false)]
     (is (= {:armed? true :income 1 :tokens 6} (select-keys (get-in v [:players :red]) [:armed? :income :tokens])))
     (is (= {:armed? false :income 2 :tokens 6} (select-keys (get-in v [:players :blue]) [:armed? :income :tokens])))
@@ -104,7 +102,7 @@
     (is (= {(board/unit-start b (:red starts)) {:owner :red}
             (board/unit-start b (:blue starts)) {:owner :blue}} (:units s)))
     (is (= [10 3] (board/unit-start b (:red starts))) "the first unit faces the centre")
-    (is (= {:red 6 :blue 6} (:wall-tokens s)))
+    (is (nil? (:walls s)) "no walls")
     (is (= {:red 6 :blue 6} (:tokens s)))
     (is (= 1 (get-in s [:turn :placements-remaining])))
     (is (= 1 (get-in s [:turn :structures-remaining])))
@@ -238,13 +236,13 @@
 
 (deftest farm-income
   (let [s (scenario {:units (merge (zipmap (ring 3 7) (repeat :red)) {[15 15] :blue})
-                     :buildings {[5 5] :farm} :player :blue :structures 0})
+                     :buildings {[4 4] :farm} :player :blue :structures 0})
         s' (:state (game/place s [15 14]))]
     (is (= :red (get-in s' [:turn :player])))
     (is (= 2 (get-in s' [:turn :placements-remaining])) "1 base + 1 for holding a farm"))
   (testing "farms do not stack"
     (let [s (scenario {:units (merge (zipmap (ring 3 7) (repeat :red)) {[15 15] :blue})
-                       :buildings {[5 5] :farm [4 4] :farm} :player :blue})]
+                       :buildings {[6 6] :farm [4 4] :farm} :player :blue})]
       (is (= 2 (game/controlled-buildings s :red :farm)))
       (is (= 2 (game/income s :red))))))
 
@@ -274,9 +272,9 @@
                        :buildings {[5 5] :farm}})
           interior (set (for [x (range 4 7) y (range 4 7)] [x y]))]
       (is (= (into interior (ring 3 7)) (controlled s :red)))
-      (is (= :red (get-in s [:analysis :buildings [5 5] :owner]))
-          "the domain owner holds the structure even with no unit beside it")
-      (is (= 2 (game/income s :red)))))
+      (is (nil? (get-in s [:analysis :buildings [5 5] :owner]))
+          "the structure scores, but works only with a unit beside it")
+      (is (= 1 (game/income s :red)))))
   (testing "size does not matter"
     (let [s (scenario {:units (merge (zipmap (ring 2 14) (repeat :red)) {[19 19] :blue})
                        :buildings {[8 8] :mine}})]
@@ -352,27 +350,6 @@
     (is (= (+ 121 48 3 3 5) (game/score two :red)) "a second farm is a monopoly")
     (is (= #{:farm} (game/monopolies two :red)))
     (is (= (inc (game/score one :red)) (game/score forest :red)) "forests are worth 2")))
-
-(deftest walls-are-neutral
-  (testing "a wall can complete someone else's domain"
-    (let [s (scenario {:units (merge (zipmap (disj (ring 3 7) [5 3]) (repeat :red)) {[19 19] :blue})
-                       :buildings {[5 5] :farm} :player :blue})
-          r (game/wall s [5 3])]
-      (is (:ok? r))
-      (is (empty? (controlled s :red)))
-      (is (contains? (controlled (:state r) :red) [5 5]))
-      (is (= 5 (get-in r [:state :wall-tokens :blue])))))
-  (testing "walls give no liberty"
-    (let [s (scenario {:units {[0 0] :blue [1 0] :red [19 19] :blue}})
-          r (game/wall s [0 1])]
-      (is (= #{[0 0]} (:captured r)))))
-  (testing "no walls inside a domain"
-    (let [s (scenario {:units (merge (zipmap (ring 3 7) (repeat :red)) {[19 19] :blue})
-                       :buildings {[5 5] :farm}})]
-      (is (= :in-domain (:reason (game/wall s [4 4]))))))
-  (testing "walls run out"
-    (let [s (assoc-in (scenario {:units {[0 0] :red [19 19] :blue}}) [:wall-tokens :red] 0)]
-      (is (= :no-walls (:reason (game/wall s [5 5])))))))
 
 (deftest garrison-defends-a-domain
   (let [units (merge (zipmap (ring 2 14) (repeat :red)) {[8 9] :red [8 15] :blue})
@@ -465,33 +442,42 @@
       (is (:turn-ended? r2))
       (is (= :blue (get-in r2 [:state :turn :player])))))
   (testing "either order; one structure only"
-    (let [r1 (game/wall (scenario {:units {[4 4] :red [15 15] :blue}}) [8 8])]
+    (let [r1 (game/build (scenario {:units {[4 4] :red [15 15] :blue}}) [8 8])]
       (is (:ok? r1))
       (is (false? (:turn-ended? r1)))
       (is (= :no-structure-action (:reason (game/build (:state r1) [3 3]))))
       (is (:turn-ended? (game/place (:state r1) [4 5])))))
-  (testing "with no buildings or walls left, the unit ends the turn"
+  (testing "with no buildings left, the unit ends the turn"
     (let [s (scenario {:units {[4 4] :red [15 15] :blue}
-                       :tokens {:red 0 :blue 6} :wall-tokens {:red 0 :blue 6}})]
+                       :tokens {:red 0 :blue 6}})]
       (is (:turn-ended? (game/place s [4 5])))))
   (testing "a new turn opens both slots"
     (let [s' (game/end-turn (scenario {:units {[4 4] :red [15 15] :blue}}))]
       (is (= 1 (get-in s' [:turn :structures-remaining]))))))
 
-(deftest buffs-need-a-domain
-  (testing "a farm outside any domain gives no extra unit"
-    (let [s (scenario {:units {[4 5] :red [5 4] :red [15 15] :blue}
+(deftest there-are-no-walls
+  (let [s (scenario {:units {[4 4] :red [15 15] :blue}})]
+    (is (= :unknown-action (:reason (game/apply-action s [:wall [8 8]]))))))
+
+(deftest buffs-go-to-the-adjacent-majority
+  (testing "more units beside a farm than anyone else: it works, in a domain or not"
+    (let [s (scenario {:units {[4 5] :red [5 4] :red [6 5] :blue [15 15] :blue}
                        :buildings {[5 5] :farm}})]
-      (is (= :red (get-in s [:analysis :buildings [5 5] :owner])) "held by force")
-      (is (= 1 (game/income s :red)))))
-  (testing "a farm inside the player's domain does"
-    (let [s (scenario {:units (merge (zipmap (ring 3 7) (repeat :red)) {[15 15] :blue})
+      (is (= :red (get-in s [:analysis :buildings [5 5] :owner])))
+      (is (= 2 (game/income s :red)))
+      (is (= 1 (game/income s :blue)))))
+  (testing "a tie gives the buff to nobody"
+    (let [s (scenario {:units {[4 5] :red [6 5] :blue [15 15] :blue}
                        :buildings {[5 5] :farm}})]
-      (is (= 2 (game/income s :red)))))
-  (testing "mine and mill arm only from inside a domain"
-    (let [outside (scenario {:units {[1 1] :red [8 1] :red [15 15] :blue}
-                             :buildings {[0 1] :mine [9 1] :lumber-mill}})
-          inside (scenario {:units (merge (zipmap (ring 3 7) (repeat :red)) {[15 15] :blue})
-                            :buildings {[4 4] :mine [6 6] :lumber-mill}})]
-      (is (false? (get-in outside [:armed :red])))
-      (is (true? (get-in inside [:armed :red]))))))
+      (is (nil? (get-in s [:analysis :buildings [5 5] :owner])))
+      (is (= 1 (game/income s :red)))
+      (is (= 1 (game/income s :blue)))))
+  (testing "a farm nobody stands beside gives nothing, even inside a domain"
+    (let [s (scenario {:units (merge (zipmap (ring 2 8) (repeat :red)) {[15 15] :blue})
+                       :buildings {[5 5] :farm}})]
+      (is (= 1 (game/income s :red)))
+      (is (contains? (controlled s :red) [5 5]) "it still scores in the domain")))
+  (testing "mine and mill arm whoever holds both"
+    (let [s (scenario {:units {[1 1] :red [8 1] :red [15 15] :blue}
+                       :buildings {[0 1] :mine [9 1] :lumber-mill}})]
+      (is (true? (get-in s [:armed :red]))))))

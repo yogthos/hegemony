@@ -54,9 +54,9 @@
           scene/hud-layout)))
 
 (defonce ^{:doc "ground target and zoom level of the camera rig"}
-  camera (atom {:target scene/board-center :zoom hud/default-zoom}))
+  camera (atom {:target scene/board-center :ortho hud/default-ortho}))
 
-(defn- ortho [] (nth hud/zoom-levels (:zoom @camera)))
+(defn- ortho [] (:ortho @camera hud/default-ortho))
 
 (defn pick-at [normalized]
   (let [camera (bge/object scene/camera-name)
@@ -78,14 +78,14 @@
     (swap! state/ui assoc :hover coord)))
 
 (defn toggle-mode!
-  "Switch clicks to `mode` (:build, :wall or :expand), or back to placing
+  "Switch clicks to `mode` (:build or :expand), or back to placing
   units when it is already on."
   [mode]
   (swap! state/ui update :mode #(if (= % mode) nil mode)))
 
 (defn toggle-build! [] (toggle-mode! :build))
 
-(def ^:private button-mode {"BuildButton" :build "WallButton" :wall "ExpandButton" :expand})
+(def ^:private button-mode {"BuildButton" :build "ExpandButton" :expand})
 
 (defn activate! [{:keys [button coord]}]
   (let [view (state/view)
@@ -112,8 +112,7 @@
 ;; --- camera ------------------------------------------------------------------
 
 (defn- sync-camera! []
-  (let [{:keys [target zoom]} @camera]
-    (scene/apply-camera! target zoom)))
+  (scene/apply-camera! (:target @camera) (ortho)))
 
 (defn- home-target
   "Halfway between the board centre and the local player's start, so the
@@ -127,7 +126,7 @@
     [(/ (+ sx cx) 2.0) (/ (+ sy cy) 2.0)]))
 
 (defn reset-view! []
-  (reset! camera {:target (home-target) :zoom hud/default-zoom})
+  (reset! camera {:target (home-target) :ortho hud/default-ortho})
   (sync-camera!))
 
 (defn- bounds []
@@ -150,14 +149,17 @@
                                 (+ y (* dx (second right)) (* dy (second up)))])))
     (sync-camera!)))
 
-(defn zoom! [delta]
-  (let [z (hud/step-zoom (:zoom @camera) delta)]
-    (when (not= z (:zoom @camera))
-      (swap! camera assoc :zoom z)
-      (sync-camera!))))
+(defn- set-ortho! [o]
+  (when (not= o (ortho))
+    (swap! camera assoc :ortho o)
+    (sync-camera!)))
+
+(defn zoom!
+  "One wheel notch: -1 zooms in, 1 zooms out."
+  [delta]
+  (set-ortho! (hud/wheel-ortho (ortho) delta)))
 
 (defonce ^:private drag (atom nil))
-(defonce ^:private pinch (atom 0.0))
 
 (def ^:private trackpad-fn
   ;; bge/trackpad needs an engine built with the trackpad hook; older
@@ -174,9 +176,7 @@
       (when (and dx (or (not (zero? dx)) (not (zero? dy))))
         (pan! (- (* k dx)) (* k dy)))
       (when (and m (not (zero? m)))
-        (let [[total delta] (hud/pinch-step @pinch m)]
-          (reset! pinch total)
-          (when-not (zero? delta) (zoom! delta)))))))
+        (set-ortho! (hud/pinch-ortho (ortho) m))))))
 
 (defn- drag! []
   (let [[nx ny :as m] (bge/mouse)
@@ -224,7 +224,6 @@
   (when (edge-pressed? "LEFTMOUSE")
     (click!))
   (when (edge-pressed? "BKEY") (toggle-mode! :build))
-  (when (edge-pressed? "VKEY") (toggle-mode! :wall))
   (when (edge-pressed? "XKEY") (toggle-mode! :expand))
   (when (edge-pressed? "ESCKEY")
     (swap! state/ui assoc :mode nil))
