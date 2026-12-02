@@ -1,0 +1,435 @@
+(ns hegemony.upbge.scene
+  "Editor-time scene construction and game-time object primitives.
+
+  The .blend holds prefab objects in an excluded `Prefabs` collection. While
+  the game runs, board objects are spawned from those prefabs and moved or
+  removed; nothing on the board needs to exist ahead of time, so a new seed
+  can produce a completely different map."
+  (:require [clojure.string :as str]
+            [hegemony.hud :as hud]
+            [hegemony.upbge.models :as models]
+            [upbge-jolt.bge :as bge]
+            [upbge-jolt.bpy :as bpy]
+            [upbge-jolt.bridge :as b]
+            [upbge-jolt.game :as game]
+            [upbge-jolt.nodes :as nodes]))
+
+(def board-size 20)
+(def board-center (let [c (/ (dec board-size) 2.0)] [c c]))
+(def camera-name "HegemonyCamera")
+
+;; --- materials ---------------------------------------------------------------
+
+(def ^:private emissive #{:hud-text :hud-panel :hud-accent :overlay :cursor :cursor-build
+                          :red-claim :blue-claim :green-claim :yellow-claim
+                          :hud-red-panel :hud-blue-panel :hud-green-panel :hud-yellow-panel
+                          :red-text :blue-text :green-text :yellow-text :hud-dim})
+
+(def ^:private ghost #{:ghost-red :ghost-blue :ghost-green :ghost-yellow :ghost-wall})
+
+(defn material-name [k] (str "H-" (name k)))
+
+(defn material
+  "Find or create the material for palette key `k`."
+  [k]
+  (or (b/lookup (b/data) "materials" (material-name k))
+      (let [mat (nodes/material! (material-name k))
+            bsdf (nodes/find (nodes/tree mat) "Principled BSDF")
+            [r g bl] (get models/palette k [1 0 1])
+            color [r g bl 1.0]]
+        (when (ghost k)
+          ;; translucent and lightly lit so the shape still reads; BLENDED
+          ;; because DITHERED alpha needs TAA accumulation, which a running
+          ;; game resets every frame
+          (when (some #(= "surface_render_method" (:name %)) (b/props mat))
+            (b/set! mat "surface_render_method" "BLENDED"))
+          (b/set! mat "use_backface_culling" true))
+        (cond
+          (ghost k)
+          (do (nodes/set-input! bsdf "Base Color" color)
+              (nodes/set-input! bsdf "Emission Color" color)
+              (nodes/set-input! bsdf "Emission Strength" 0.35)
+              (nodes/set-input! bsdf "Alpha" 0.6)
+              (nodes/set-input! bsdf "Roughness" 0.6))
+          (emissive k)
+          (do (nodes/set-input! bsdf "Base Color" [0 0 0 1])
+              (nodes/set-input! bsdf "Emission Color" color)
+              (nodes/set-input! bsdf "Emission Strength" 1.0)
+              (nodes/set-input! bsdf "Roughness" 1.0)
+              (nodes/set-input! bsdf "Specular IOR Level" 0.0))
+          :else
+          (do (nodes/set-input! bsdf "Base Color" color)
+              (nodes/set-input! bsdf "Roughness" (if (= k :water) 0.25 0.85))
+              (nodes/set-input! bsdf "Specular IOR Level" (if (= k :water) 0.6 0.25))))
+        mat)))
+
+(defn- refresh-material-colors!
+  "Re-apply palette colors to existing materials (live palette tweaks)."
+  []
+  (doseq [[k [r g bl]] models/palette
+          :let [mat (b/lookup (b/data) "materials" (material-name k))]
+          :when mat]
+    (let [bsdf (nodes/find (nodes/tree mat) "Principled BSDF")]
+      (nodes/set-input! bsdf (if (emissive k) "Emission Color" "Base Color") [r g bl 1.0])
+      (when (ghost k) (nodes/set-input! bsdf "Emission Color" [r g bl 1.0])))))
+
+;; --- meshes ------------------------------------------------------------------
+
+(defn- remove-object! [name]
+  (when-let [obj (bpy/object name)]
+    (let [mesh (when (= "MESH" (b/get obj "type")) (b/get obj "data"))]
+      (bpy/delete! obj)
+      (when (and mesh (zero? (b/get mesh "users")))
+        (b/call (b/get (b/data) "meshes") "remove" {:mesh mesh})))))
+
+(defn build-mesh!
+  "Mesh named `name` from a model part, with its materials assigned."
+  [name part]
+  (let [{:keys [verts faces materials material-indices]} (models/compile-model part)
+        mesh (bpy/add-mesh! name verts faces)
+        mats (b/get mesh "materials")]
+    (doseq [k materials]
+      (b/call mats "append" {:material (material k)}))
+    (b/foreach-set! mesh "polygons" "material_index" material-indices)
+    (b/call mesh "update" {})
+    mesh))
+
+(defn- collection [name]
+  (or (b/lookup (b/data) "collections" name)
+      (let [c (b/call (b/get (b/data) "collections") "new" {:name name})]
+        (b/call (b/get (b/get (b/root) "collection") "children") "link" {:child c})
+        c)))
+
+(defn- hide-collection!
+  "Hide (not exclude) a collection: UPBGE converts hidden objects into its
+  inactive list, which is what bge/spawn! copies from. Excluded collections
+  are not converted at all."
+  [name]
+  (doseq [layer (b/coll (b/root) "view_layers")]
+    (when-let [lc (b/lookup (b/get layer "layer_collection") "children" name)]
+      (b/set! lc "exclude" false)
+      (b/set! lc "hide_viewport" true))))
+
+(defn- add-to-collection! [coll-name name data]
+  (let [obj (bpy/add-object! name data)]
+    (b/call (b/get (collection coll-name) "objects") "link" {:object obj})
+    obj))
+
+(defn build-prefabs!
+  "(Re)build every prefab object from hegemony.upbge.models."
+  []
+  (collection "Prefabs")
+  (doseq [[name part] (models/prefabs)]
+    (remove-object! name)
+    (add-to-collection! "Prefabs" name (build-mesh! name part)))
+  (hide-collection! "Prefabs")
+  (count (models/prefabs)))
+
+;; --- environment -------------------------------------------------------------
+
+(defn- static-object! [name part location]
+  (remove-object! name)
+  (let [obj (add-to-collection! "Environment" name (build-mesh! name part))]
+    (b/set! obj "location" location)
+    obj))
+
+(defn build-environment! []
+  (let [[cx cy] board-center]
+    (static-object! "Island"
+                    (models/merge-parts
+                      (models/lathe (let [r (* 0.7071 (+ board-size 1.2))]
+                                      [[(+ r 0.15) -2.2] [(+ r 0.35) -0.75] [r -0.56]]) 4
+                                    {:band-mats [:island :meadow] :top-mat :dirt
+                                     :phase (/ Math/PI 4)}))
+                    [cx cy 0])
+    (static-object! "Sea" (models/box [120 120 0.1] :water) [cx cy -1.0])))
+
+(defn- ensure-world! []
+  (let [world (or (b/get (b/root) "world")
+                  (let [w (b/call (b/get (b/data) "worlds") "new" {:name "HegemonyWorld"})]
+                    (b/set! (b/root) "world" w)
+                    w))]
+    (b/set! world "use_nodes" true)
+    (let [bg (nodes/find (b/get world "node_tree") "Background")]
+      (nodes/set-input! bg "Color" [0.45 0.62 0.95 1.0])
+      (nodes/set-input! bg "Strength" 0.55))
+    world))
+
+(def camera-rotation [(Math/toRadians 52.0) 0.0 (Math/toRadians 38.0)])
+(def camera-ortho 22.0)
+(def ^:private camera-distance 40.0)
+
+(defn camera-location
+  "Camera position looking at ground point `[tx ty]` (default: board centre)."
+  ([] (camera-location board-center))
+  ([[tx ty]]
+   (let [[rx _ rz] camera-rotation
+         fwd [(* -1 (Math/sin rz) (Math/sin rx)) (* (Math/cos rz) (Math/sin rx)) (- (Math/cos rx))]
+         d camera-distance]
+     [(- tx (* d (nth fwd 0))) (- ty (* d (nth fwd 1))) (- (* d (nth fwd 2)))])))
+
+(defn zoom-camera-name
+  "The rig camera for zoom level `index`; the default level is the rig itself."
+  [index]
+  (if (= index hud/default-zoom)
+    camera-name
+    (str camera-name "-" (long (nth hud/zoom-levels index)))))
+
+(defn- camera-object! [name ortho]
+  (let [camera (or (bpy/object name)
+                   (let [data (b/call (b/get (b/data) "cameras") "new" {:name name})]
+                     (bpy/link! (bpy/add-object! name data))))
+        data (b/get camera "data")]
+    (b/set! data "type" "ORTHO")
+    (b/set! data "ortho_scale" ortho)
+    (b/set! data "clip_end" 200.0)
+    camera))
+
+(defn- ensure-camera!
+  "The rig: the default camera, plus one child camera per other zoom level
+  sharing its transform."
+  []
+  (let [camera (camera-object! camera-name camera-ortho)]
+    (b/set! camera "location" (camera-location))
+    (b/set! camera "rotation_euler" camera-rotation)
+    (b/set! (b/root) "camera" camera)
+    (doseq [i (range (count hud/zoom-levels))
+            :when (not= i hud/default-zoom)]
+      (let [child (camera-object! (zoom-camera-name i) (nth hud/zoom-levels i))]
+        (b/set! child "parent" camera)
+        (b/set! child "location" [0 0 0])
+        (b/set! child "rotation_euler" [0 0 0])))
+    camera))
+
+(defn- ensure-sun! []
+  (let [sun (or (bpy/object "HegemonySun")
+                (let [data (b/call (b/get (b/data) "lights") "new" {:name "HegemonySun" :type "SUN"})]
+                  (bpy/link! (bpy/add-object! "HegemonySun" data))))
+        data (b/get sun "data")]
+    (b/set! sun "rotation_euler" [(Math/toRadians 40) (Math/toRadians 12) (Math/toRadians -35)])
+    (b/set! data "energy" 4.2)
+    (b/set! data "color" [1.0 0.93 0.82])
+    (b/set! data "angle" 0.05)
+    (b/set! data "use_shadow" true)
+    sun))
+
+(defn- render-settings! []
+  (let [eevee (b/get (b/root) "eevee")
+        view (b/get (b/root) "view_settings")]
+    (b/set! eevee "taa_samples" 4)
+    (b/set! eevee "use_raytracing" false)
+    (b/set! eevee "use_fast_gi" false)
+    ;; UPBGE's PCF shadow filter: smooth soft shadows without per-frame grain
+    (b/set! eevee "shadow_use_pcf" true)
+    (b/set! eevee "shadow_pcf_offset" 1.5)
+    (b/set! view "view_transform" "Standard")
+    (b/set! view "look" "None")
+    (b/set! view "exposure" 0.15)))
+
+;; --- HUD (text and panels parented to the camera) ----------------------------
+
+(def hud-root "HUDRoot")
+
+(def hud-layout
+  "name → [kind location size material]. HUDRoot-local coordinates; the
+  view spans about ±11 by ±6.2 at the default ortho scale. HUDRoot is
+  parented to the camera and scaled with the zoom, so the HUD keeps its
+  screen size and position while the map moves underneath it."
+  (merge
+    {"HUDTurn" [:label [0 5.62 -10] 0.6 :hud-text]
+     "HUDTurnDetail" [:label [0 5.0 -10] 0.4 :hud-text]
+     "HUDTerritory" [:label [0 4.52 -10] 0.36 :hud-text]
+     ;; bottom row: status text on the left, action buttons on the right
+     "BottomPanel" [:panel [-7.2 -5.45 -10.2] [7.6 1.35] :hud-panel]
+     "HUDAI" [:label [-10.75 -5.15 -10] 0.34 :hud-accent]
+     "HUDMessage" [:label [0 -4.45 -10] 0.4 :hud-accent]
+     "HUDHelp" [:label [-10.75 -5.75 -10] 0.3 :hud-text]
+     "HUDTile" [:label [10.6 -3.75 -10] 0.36 :hud-text]
+     "BuildButton" [:panel [-1.6 -5.38 -10] [3.4 0.8] :hud-panel]
+     "HUDBuild" [:label [-1.6 -5.45 -9.8] 0.38 :hud-text]
+     "WallButton" [:panel [2.0 -5.38 -10] [3.4 0.8] :hud-panel]
+     "HUDWall" [:label [2.0 -5.45 -9.8] 0.38 :hud-text]
+     "ExpandButton" [:panel [5.6 -5.38 -10] [3.4 0.8] :hud-panel]
+     "HUDExpand" [:label [5.6 -5.45 -9.8] 0.38 :hud-text]
+     "EndTurnButton" [:panel [9.2 -5.38 -10] [3.4 0.8] :hud-panel]
+     "HUDEndTurn" [:label [9.2 -5.45 -9.8] 0.38 :hud-text]
+     ;; overlays
+     "HUDHandoff" [:label [0 -0.2 -8] 0.8 :hud-text]
+     "HUDWinner" [:label [0 1.1 -8] 0.95 :hud-accent]
+     "HandoffOverlay" [:panel [0 0 -9] [40 30] :overlay]}
+    ;; one banner and one panel per seat: red and blue on the top row,
+    ;; green and yellow below them
+    (into {}
+          (for [[seat [px py]] {:red [-8.05 4.95] :blue [8.05 4.95]
+                                :yellow [-8.05 2.45] :green [8.05 2.45]}
+                :let [tag (str/capitalize (name seat))
+                      k #(keyword (str %1 (name seat) %2))
+                      lx (- px 2.35)]
+                entry [[(str "TurnBanner" tag) [:panel [0 5.2 -10.2] [7.6 1.85] (k "hud-" "-panel")]]
+                       [(str tag "Panel") [:panel [px py -10.2] [5.3 2.3] :hud-panel]]
+                       [(str tag "ActiveBar") [:panel [px (- py 1.23) -10.2] [5.3 0.16] (k "" "-claim")]]
+                       [(str "HUD" tag "Title") [:label [lx (+ py 0.7) -10] 0.44 (k "" "-text")]]
+                       [(str "HUD" tag "Buffs") [:label [lx (+ py 0.32) -10] 0.34 :hud-text]]]]
+            entry))))
+
+(def ^:private retired-hud ["HUDStats" "HUDBonuses" "HUDSeed" "TopLeftPanel" "TopRightPanel"])
+
+(def ^:private align-of
+  (merge {"HUDHelp" "LEFT" "HUDAI" "LEFT" "HUDTile" "RIGHT"}
+         (into {} (for [t ["Red" "Green" "Blue" "Yellow"] n ["Title" "Buffs"]]
+                    [(str "HUD" t n) "LEFT"]))))
+
+(def ^:private align-y-of
+  (into {} (for [t ["Red" "Green" "Blue" "Yellow"]] [(str "HUD" t "Buffs") "TOP"])))
+
+(def ^:private hidden-at-start
+  "Everything but red's banner and panel starts hidden; the UI shows the
+  seats in play."
+  (into #{"HandoffOverlay" "HUDHandoff" "HUDWinner"}
+        (for [t ["Green" "Blue" "Yellow"]
+              n [(str "TurnBanner" t) (str t "Panel") (str t "ActiveBar")
+                 (str "HUD" t "Title") (str "HUD" t "Buffs")]]
+          n)))
+
+(defn- font []
+  (or (b/lookup (b/data) "fonts" "Futura Medium")
+      (try (b/call (b/get (b/data) "fonts") "load"
+                   {:filepath "/System/Library/Fonts/Supplemental/Futura.ttc"})
+           (catch Exception _ nil))))
+
+(defn- ensure-hud-root! [camera]
+  (let [root (or (bpy/object hud-root)
+                 (bpy/link! (bpy/add-object! hud-root nil)))]
+    (b/set! root "parent" camera)
+    (b/set! root "location" [0 0 0])
+    (b/set! root "rotation_euler" [0 0 0])
+    (b/set! root "scale" [1 1 1])
+    root))
+
+(defn build-hud! []
+  (let [camera (bpy/object camera-name)
+        root (ensure-hud-root! camera)
+        f (font)]
+    (doseq [n retired-hud] (remove-object! n))
+    (doseq [[name [kind location size mat]] hud-layout]
+      (remove-object! name)
+      (let [obj (if (= kind :label)
+                  (let [curve (or (b/lookup (b/data) "curves" (str name "-font"))
+                                  (b/call (b/get (b/data) "curves") "new"
+                                          {:name (str name "-font") :type "FONT"}))]
+                    (b/set! curve "size" size)
+                    (b/set! curve "align_x" (get align-of name "CENTER"))
+                    (b/set! curve "align_y" (get align-y-of name "CENTER"))
+                    (b/set! curve "body" "")
+                    (when f (b/set! curve "font" f))
+                    (bpy/link! (bpy/add-object! name curve)))
+                  (let [[w h] size
+                        part (models/translate (models/box [w h 0.02] mat) [0 0 -0.01])]
+                    (bpy/link! (bpy/add-object! name (build-mesh! name part)))))]
+        (when (= kind :label) (nodes/assign! obj (material mat)))
+        (b/set! obj "visible_shadow" false)
+        (b/set! obj "parent" root)
+        (b/set! obj "location" location)
+        (b/set! obj "rotation_euler" [0 0 0])
+        (b/set! obj "scale" (if (hidden-at-start name) [0 0 0] [1 1 1]))))
+    (count hud-layout)))
+
+(defn remove-legacy-objects!
+  "Drop objects from the pre-prefab board (Tile-*, Unit-*, Resource-*)."
+  []
+  (doseq [obj (bpy/objects)
+          :let [n (bpy/name-of obj)]
+          :when (re-find #"^(Tile|Unit|Resource|Fog|HUDResources|Cube)" n)]
+    (bpy/delete! obj)))
+
+(defn bootstrap!
+  "Build the whole editor scene. Safe to re-run."
+  []
+  (remove-legacy-objects!)
+  (render-settings!)
+  (ensure-world!)
+  (ensure-camera!)
+  (ensure-sun!)
+  (build-prefabs!)
+  (collection "Environment")
+  (build-environment!)
+  (build-hud!)
+  (refresh-material-colors!)
+  true)
+
+;; --- game-time primitives ----------------------------------------------------
+
+(defn object [name]
+  (if (game/running?)
+    (bge/object name)
+    (bpy/object name)))
+
+(defonce ^{:doc "prefab name → parked replicas ready for reuse"} pool (atom {}))
+
+(defn reset-pool! [] (reset! pool {}) nil)
+
+(def ^:private parked [0.0 0.0 -60.0])
+
+(defn spawn!
+  "A live copy of prefab `prefab`: a parked one when available, else a new
+  replica. UPBGE keeps drawing removed replicas in this build, so pieces
+  are recycled rather than removed."
+  [prefab]
+  (let [[old new] (swap-vals! pool (fn [p] (update p prefab #(when (seq %) (pop %)))))
+        obj (peek (get old prefab))]
+    (or obj (bge/spawn! prefab))))
+
+(defn place!
+  "Move, turn and scale a spawned object."
+  [obj {:keys [location rotation scale]}]
+  (when location (bge/move! obj location))
+  (bge/rotate-to! obj (or rotation [0 0 0]))
+  (bge/scale! obj (or scale [1 1 1]))
+  obj)
+
+(defn remove!
+  "Park a spawned piece for reuse."
+  [obj prefab]
+  (when obj
+    (bge/scale! obj [0 0 0])
+    (bge/move! obj parked)
+    (swap! pool update prefab (fnil conj []) obj))
+  nil)
+
+(defn set-text!
+  "Set a HUD label. Writes the curve body even in game: bge/text! does not
+  show on these FONT objects in UPBGE's EEVEE path."
+  [name text]
+  (when-let [obj (object name)]
+    (let [bo (if (game/running?) (bge/blender-object obj) obj)]
+      (b/set! (b/get bo "data") "body" (str text)))))
+
+(defn set-visible!
+  "Show or hide a HUD object by scale. In game the scale is a world scale,
+  so a visible object takes its parent's (the zoom-scaled HUD root)."
+  [name visible?]
+  (when-let [obj (object name)]
+    (if (game/running?)
+      (bge/scale! obj (if visible?
+                        (if-let [p (bge/parent obj)] (bge/scale p) [1 1 1])
+                        [0 0 0]))
+      (b/set! obj "scale" (if visible? [1 1 1] [0 0 0])))))
+
+(defn apply-camera!
+  "Point the running game's camera rig at ground point `target`, activate
+  the camera for zoom level `zoom`, and scale the HUD root so the overlay
+  keeps its screen size."
+  [target zoom]
+  (let [rig (bge/object camera-name)
+        k (/ (nth hud/zoom-levels zoom) camera-ortho)]
+    (bge/move! rig (camera-location target))
+    (bge/rotate-to! rig camera-rotation)
+    (bge/camera! (bge/object (zoom-camera-name zoom)))
+    (bge/scale! (bge/object hud-root) [k k k])
+    true))
+
+(defn reset-camera! []
+  (if (game/running?)
+    (apply-camera! board-center hud/default-zoom)
+    (ensure-camera!))
+  true)

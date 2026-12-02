@@ -1,0 +1,15 @@
+native/upbge/
+native/*.build/
+native/*.dylib
+native/*.so
+.nrepl-port
+.cpcache/
+*.blend1
+.claude/
+.dirge/
+.samizdat/
+.superpowers/
+docs/superpowers/
+.jolt/
+release/
+.DS_Store

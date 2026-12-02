@@ -1,0 +1,87 @@
+{:jolt/min-version "0.8.31"
+ :paths ["src"]
+ :deps {jlt-commons/upbge-jolt {:git/url "https://github.com/jlt-commons/upbge-jolt"
+                                :git/sha "856037b8c70fa1844c4938d3373612dad0dc87cd"}
+        jolt-lang/glimmer {:git/url "https://github.com/jolt-lang/glimmer"
+                           :git/sha "7f00d14d1b3c6239638d03780006c4a76fca379f"}
+        domino-clj/domino {:git/url "https://github.com/domino-clj/domino"
+                           :git/sha "0689f94ef6b19a7b17b40175638620d9ab10ccce"}}
+ :aliases {:test {:extra-paths ["test"]
+                  :main-opts ["-m" "hegemony.test-runner"]}}
+
+ ;; UPBGE (the engine) is built from source into native/upbge, using the
+ ;; host scripts from the upbge-jolt checkout that deps resolution fetched.
+ ;; UPBGE_JOLT_UPBGE overrides the location, e.g. to reuse an existing build.
+ :tasks
+ {:requires ([babashka.fs :as fs] [clojure.string :as str])
+  :init (do
+          ;; the UPBGE commit upbge-jolt's integrate.sh is tested against
+          (def upbge-sha "d4194815315492ff00bfa3634240ef40fcb047da")
+          (def upbge-dir (str (fs/absolutize (or (System/getenv "UPBGE_JOLT_UPBGE")
+                                                 "native/upbge"))))
+          (def mac? (some? (re-find #"^Mac" (System/getProperty "os.name"))))
+          (def blender-bin (str upbge-dir (if mac?
+                                            "/build_darwin/bin/Blender.app/Contents/MacOS/Blender"
+                                            "/build_linux/bin/blender")))
+          (def lib (str (fs/absolutize "native/libhegemony") (if mac? ".dylib" ".so")))
+          (def blend (str (fs/absolutize "hegemony.blend")))
+          (defn engine
+            "The upbge-jolt checkout on the classpath."
+            []
+            (let [cp (:out (shell {:out :string} "jolt" "-Spath"))
+                  src (->> (str/split (str/trim cp) #":")
+                           (filter #(str/includes? % "upbge-jolt"))
+                           first)]
+              (when-not src (throw (ex-info "upbge-jolt not on the classpath" {:path cp})))
+              (str (fs/parent (fs/absolutize src)))))
+          (defn engine-env []
+            {"UPBGE_JOLT_UPBGE" upbge-dir
+             "UPBGE_JOLT_LIB" lib
+             "UPBGE_JOLT_PORT_FILE" (str (fs/absolutize ".nrepl-port"))}))
+
+  test {:doc "run the tests" :task (shell "jolt" "-M:test")}
+
+  upbge-src
+  {:doc "clone UPBGE at the pinned commit into native/upbge and fetch its prebuilt libraries"
+   :task (do
+           (when-not (fs/exists? (str upbge-dir "/source"))
+             (fs/create-dirs upbge-dir)
+             (shell {:dir upbge-dir} "git" "init" "-q")
+             (shell {:dir upbge-dir} "git" "remote" "add" "origin" "https://github.com/UPBGE/upbge.git")
+             ;; the full history is several GB; the pinned commit is enough.
+             ;; LFS files come from make_update below, with Blender's fallback.
+             (shell {:dir upbge-dir :extra-env {"GIT_LFS_SKIP_SMUDGE" "1"}}
+                    "git" "fetch" "--depth" "1" "origin" upbge-sha)
+             (shell {:dir upbge-dir :extra-env {"GIT_LFS_SKIP_SMUDGE" "1"}}
+                    "git" "checkout" "-q" "FETCH_HEAD"))
+           ;; make update: LFS files and the prebuilt platform libraries; on a
+           ;; detached checkout it leaves the code alone
+           (shell {:dir upbge-dir} "python3" "build_files/utils/make_update.py"))}
+
+  upbge
+  {:doc "build UPBGE with the jolt host (Blender and the player); about an hour the first time"
+   :task (if (and (fs/exists? blender-bin) (not (some #{"--force"} *command-line-args*)))
+           (println "upbge: up to date -" blender-bin "(--force rebuilds)")
+           (do (run 'upbge-src)
+               (shell {:extra-env (engine-env)} "bash" (str (engine) "/host/integrate.sh"))))}
+
+  lib
+  {:doc "build native/libhegemony, the runtime the game loads"
+   :task (shell "jolt" "build" "--library" "-m" "hegemony.library" "-o" "native/libhegemony")}
+
+  editor
+  {:doc "open hegemony.blend in the UPBGE editor with the nREPL"
+   :depends [upbge]
+   :task (do (when-not (fs/exists? lib) (run 'lib))
+             (shell {:extra-env (engine-env)} "bash" (str (engine) "/host/run.sh") "editor" blend))}
+
+  play
+  {:doc "play hegemony.blend"
+   :depends [upbge]
+   :task (do (when-not (fs/exists? lib) (run 'lib))
+             (shell {:extra-env (engine-env)} "bash" (str (engine) "/host/run.sh") "play" blend))}
+
+  dist
+  {:doc "package release/Hegemony.app and .zip (macOS)"
+   :depends [upbge lib]
+   :task (shell {:extra-env (engine-env)} "./package.sh")}}}
