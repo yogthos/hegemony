@@ -8,8 +8,8 @@
             [hegemony.rules.view :as view]))
 
 (defonce app (r/atom nil))
-;; :mode is the pending action for clicks: nil (place a unit) or :build
-(defonce ui (r/atom {:mode nil :hover nil}))
+;; the tile under the pointer
+(defonce ui (r/atom {:hover nil}))
 ;; result of the last real action, kept across refreshes so the HUD can
 ;; still report captures and refusals
 (defonce last-result (r/atom nil))
@@ -26,7 +26,7 @@
   (let [v (:view (events/db (:context (require-app))))]
     (if-let [r @last-result] (assoc v :last-result r) v)))
 
-(def actions #{:place :build :end-turn})
+(def actions #{:place :end-turn})
 
 (defn start!
   "New game. In :ai mode the human plays :human-color and the AI every

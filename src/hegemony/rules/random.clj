@@ -18,3 +18,17 @@
       (let [state' (next-random state)]
         (recur state' (conj! result (/ (double state') 2147483647.0)) (inc index)))
       (persistent! result))))
+
+(defn shuffled [seed values]
+  (loop [result (vec values)
+         index (dec (count values))
+         state (seed-state seed)]
+    (if (pos? index)
+      (let [state' (next-random state)
+            other (mod state' (inc index))]
+        (recur (assoc result
+                      index (nth result other)
+                      other (nth result index))
+               (dec index)
+               state'))
+      result)))

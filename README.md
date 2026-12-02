@@ -5,18 +5,18 @@ Hegemony is a territory-control tactics game for two to four players, written in
 ## Rules
 
 - **Seats.** Red, green, blue and yellow each start on one side of the board, with a castle and one unit beside it. Two players use red and blue (opposite sides); three add green. Turns go round in that order from a first player picked by the seed.
-- **Map.** 20×20 tiles of fields, forests and mountains, generated from the seed. Terrain repeats every quarter turn, so every seat looks out on the same land, and every castle has at least four of each terrain within five steps. The whole board is always visible.
-- **Turns.** Each turn you place one unit (two while a farm works for you) and may build one building, in either order. The turn ends once both are done, or after your units when you have no buildings left; you can also end it early. Every seat after the first gets one extra unit on its first turn, like komi in Go.
+- **Map.** 20×20 tiles of plain land with a few resource sites, generated from the seed: fields with a farm, forests with a lumber mill, mountains with a mine. The buildings are there from the start and belong to nobody. Sites repeat every quarter turn, so every seat looks out on the same land. Each castle has one site of each kind within five steps; the other sites lie at least five steps from every castle, for the seats to fight over. No two sites touch. The whole board is always visible.
+- **Turns.** Each turn you place one unit, two while a farm works for you. The turn ends after your last unit; you can also end it early. Every seat after the first gets one extra unit on its first turn, like komi in Go.
 - **Units.** Place a unit on any empty tile. A group with no free neighbouring tiles (liberties) is captured, as in Go. A placement that leaves your own group with no liberties is refused, unless it captures first.
 - **Enclosure.** A group also dies when everything it can reach without crossing enemy units fits within 30 tiles, even if it still has empty tiles inside. The board edge counts as a wall. Captures are checked across the whole board after every action.
-- **Buildings.** Each player has 6 building tokens. The terrain sets the type: field → farm, forest → lumber mill, mountain → mine. A building belongs to the player with the most unit strength on the four tiles next to it; a tie means nobody holds it. A building you control is a liberty for your units; your castle always is.
+- **Buildings.** A building belongs to the player with the most unit strength on the four tiles next to it; a tie means nobody holds it. A building you control is a liberty for your units; your castle always is.
 - **Bonuses.** A building works for whoever holds it, inside a domain or not; one with no unit beside it works for nobody. A working farm gives +1 unit per turn (farms do not stack). A working mine *and* lumber mill arm your units, so each counts as 2 strength.
 - **Domains.** Land is scored only through domains. Take the areas cut off by one player's units and the board edge; groups that join close off one bigger area. Such an area is that player's domain when it holds a structure (a building or their own castle), no other player's units and no other active player's castle. A domain belongs to its owner whole, at any size, together with the units bordering it. Open land, areas shared between colours, and enclosures without a structure score nothing.
 - **Scoring.** Every tile you score is 1 point, a forest 2. Each building inside your domains adds 3, your castle inside one adds 5, and holding two or more buildings of the same kind inside your domains is a monopoly worth 5 per kind. A building outside any domain scores only its own tile for whoever holds it.
-- **Garrison.** Your units inside a domain that touch only the domain or your own units are its garrison. Another player may place or build in your domain only when the strength of their units pressing on its border exceeds the garrison's. An invader that survives spoils the domain until it is captured.
+- **Garrison.** Your units inside a domain that touch only the domain or your own units are its garrison. Another player may place units in your domain only when the strength of their units pressing on its border exceeds the garrison's. An invader that survives spoils the domain until it is captured.
 - **Victory.** Checked after every full round: 120 points with two players, 96 with three, 72 with four (domination); or be the last seat with units. A seat with no units at the end of a round is out, and its castle becomes a ruin anyone may enclose. At round 100 the most points wins.
 
-The default mode is you as red against AI seats; hot-seat is available. The AI uses MCTS based on KataGo's search. It runs PUCT with first-play urgency and picks its move by visit count. A hand-written policy stands in for KataGo's policy network. It looks for captures, saving groups in atari, tiles that seal a domain (articulation points of the open area), gaps in unit lines, garrisons for domains under siege, invasions of weak domains, and buildings for empty pockets. At the root it re-ranks placements by how much land they nearly enclose. The value function scores points and nearly enclosed land against the strongest rival, plus income, armament, units and liberties.
+The default mode is you as red against AI seats; hot-seat is available. The AI uses MCTS based on KataGo's search. It runs PUCT with first-play urgency and picks its move by visit count. A hand-written policy stands in for KataGo's policy network. It looks for captures, saving groups in atari, tiles that seal a domain (articulation points of the open area), gaps in unit lines, garrisons for domains under siege, invasions of weak domains, and units that win control of buildings. At the root it re-ranks placements by how much land they nearly enclose. The value function scores points and nearly enclosed land against the strongest rival, plus income, armament, units and liberties.
 
 ## Setup
 
@@ -49,7 +49,6 @@ Useful REPL commands:
 (hegemony.state/current)                         ; complete authoritative state
 (hegemony.state/view)                            ; what the active player sees
 (hegemony.state/dispatch! [:place [0 0]])
-(hegemony.state/dispatch! [:build [3 4]])            ; terrain decides the building
 (hegemony.state/dispatch! [:end-turn])
 (hegemony.state/start! hegemony.rules.board/default-config 43)
 (hegemony.state/load-scenario! scenario)         ; validated scenario data
@@ -71,16 +70,14 @@ UPBGE scene calls must execute on the host thread. The public camera, build, bac
 
 ## HUD
 
-The HUD is a fixed overlay on a camera-parented root, so the map scrolls and zooms underneath it. The banner at the top shows whose turn it is in that player's colour, with the round and what is left of the turn (units, and the build). Each player has a panel listing their buffs (armament, farm income) and building tokens; the active player's panel has a coloured bar. The cursor takes the colour of the player to move, and turns green in build mode. Zoom sets the running camera's orthographic scale (`bge/ortho!`), so wheel and pinch zoom smoothly, and rescales the HUD root to match.
+The HUD is a fixed overlay on a camera-parented root, so the map scrolls and zooms underneath it. The banner at the top shows whose turn it is in that player's colour, with the round and the units left to place. Each player has a panel listing their points and buffs (armament, farm income); the active player's panel has a coloured bar. The cursor takes the colour of the player to move. Zoom sets the running camera's orthographic scale (`bge/ortho!`), so wheel and pinch zoom smoothly, and rescales the HUD root to match.
 
 ## Controls
 
 - **Left click:** place a unit on any empty tile.
-- **B** or **Build:** toggle build mode; then click a tile to build the matching building.
-- **Esc** returns clicks to placing units.
-- **E** or **End Turn:** end the turn early; it ends by itself once the unit and the building are placed.
+- **E** or **End Turn:** end the turn early; it ends by itself after your last unit.
 - **WASD**, arrow keys, screen edges, **right-drag** or a **two-finger touchpad swipe:** scroll the map. **Mouse wheel** or **pinch:** zoom. **C:** recentre on your start.
-- **Pointer:** shows a translucent copy of what you would place there: your unit, or the building the terrain allows. A plain frame means nothing can be placed. Hovering a domain tile shows its owner, size and garrison.
+- **Pointer:** shows a translucent unit where you can place one; a plain frame means you can't. Hovering a building shows who holds it. Hovering a domain tile shows its owner, size and garrison.
 - **N:** start a new game with the next seed.
 - **2**, **3**, **4:** start a new game with that many seats; you play red and the AI plays the rest.
 - **H:** start a new hot-seat game with the next seed.

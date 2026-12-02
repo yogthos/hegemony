@@ -20,7 +20,7 @@
 
 ;; --- materials ---------------------------------------------------------------
 
-(def ^:private emissive #{:hud-text :hud-panel :hud-accent :overlay :cursor :cursor-build
+(def ^:private emissive #{:hud-text :hud-panel :hud-accent :overlay :cursor
                           :red-claim :blue-claim :green-claim :yellow-claim
                           :hud-red-panel :hud-blue-panel :hud-green-panel :hud-yellow-panel
                           :red-text :blue-text :green-text :yellow-text :hud-dim})
@@ -233,8 +233,6 @@
      "HUDMessage" [:label [0 -4.45 -10] 0.4 :hud-accent]
      "HUDHelp" [:label [-10.75 -5.75 -10] 0.3 :hud-text]
      "HUDTile" [:label [10.6 -3.75 -10] 0.36 :hud-text]
-     "BuildButton" [:panel [5.6 -5.38 -10] [3.4 0.8] :hud-panel]
-     "HUDBuild" [:label [5.6 -5.45 -9.8] 0.38 :hud-text]
      "EndTurnButton" [:panel [9.2 -5.38 -10] [3.4 0.8] :hud-panel]
      "HUDEndTurn" [:label [9.2 -5.45 -9.8] 0.38 :hud-text]
      ;; overlays
@@ -257,7 +255,12 @@
             entry))))
 
 (def ^:private retired-hud ["HUDStats" "HUDBonuses" "HUDSeed" "TopLeftPanel" "TopRightPanel"
-                            "WallButton" "HUDWall" "P-wall" "P-ghost-wall" "ExpandButton" "HUDExpand" "HandoffOverlay" "HUDHandoff" "P-fog"])
+                            "WallButton" "HUDWall" "P-wall" "P-ghost-wall" "ExpandButton" "HUDExpand"
+                            "HandoffOverlay" "HUDHandoff" "P-fog" "BuildButton" "HUDBuild" "P-cursor-build"
+                            "P-ghost-farm-red" "P-ghost-mine-red" "P-ghost-lumber-mill-red"
+                            "P-ghost-farm-green" "P-ghost-mine-green" "P-ghost-lumber-mill-green"
+                            "P-ghost-farm-blue" "P-ghost-mine-blue" "P-ghost-lumber-mill-blue"
+                            "P-ghost-farm-yellow" "P-ghost-mine-yellow" "P-ghost-lumber-mill-yellow"])
 
 (def ^:private align-of
   (merge {"HUDHelp" "LEFT" "HUDAI" "LEFT" "HUDTile" "RIGHT"}

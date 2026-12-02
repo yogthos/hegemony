@@ -5,7 +5,7 @@
             [hegemony.rules.view :as view]))
 
 (def ^:private required-state-keys
-  [:config :seed :board :units :buildings :tokens :armed :turn :history :winner])
+  [:config :seed :board :units :buildings :armed :turn :history :winner])
 
 (defn- coordinate? [board coord]
   (and (vector? coord)
@@ -16,7 +16,7 @@
 (def ^:private player? (set board/seats))
 
 (defn- valid-scenario? [state]
-  (let [{:keys [board config units buildings turn tokens armed]} state
+  (let [{:keys [board config units buildings turn armed]} state
         seats (or (:players state) [:red :blue])]
     (boolean
       (and (map? state)
@@ -40,7 +40,6 @@
                    buildings)
            (every? player? seats)
            (every? (fn [[c p]] (and (coordinate? board c) (player? p))) (:castles state))
-           (every? #(nat-int? (get tokens %)) seats)
            (every? #(boolean? (get armed %)) seats)
            (player? (:player turn))
            (pos-int? (:round turn))
@@ -50,8 +49,8 @@
 
 (defn apply-command [game-state [command & args]]
   (case command
-    (:place :build)
-    (let [result (game/apply-action game-state [command (first args)])]
+    :place
+    (let [result (game/place game-state (first args))]
       {:state (:state result) :result (dissoc result :state)})
 
     :end-turn

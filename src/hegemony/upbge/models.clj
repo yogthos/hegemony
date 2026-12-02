@@ -167,6 +167,17 @@
     (translate (ball 0.035 5 3 :flower) [0.05 0.1 0.0])
     (translate (ball 0.03 5 3 :flower-blue) [-0.1 -0.05 0.0])))
 
+(defn wheat-deco
+  "Rows of ripe wheat on a field site."
+  []
+  (merge-parts
+    (for [[i y] (map-indexed vector [-0.27 -0.09 0.09 0.27])
+          [j x] (map-indexed vector [-0.27 -0.09 0.09 0.27])]
+      (translate (lathe [[0.045 0] [0.03 0.12] [0.0 0.2]] 4
+                        {:band-mats [:wheat-stalk :wheat] :jitter 0.3 :seed (+ 40 (* 4 i) j)
+                         :phase (+ i j)})
+                 [x y 0]))))
+
 (declare knight*)
 
 (defn knight [team armed?]
@@ -289,10 +300,12 @@
   "prefab-name → part."
   []
   (merge
-    {"P-tile-field" (tile :meadow :dirt)
+    {"P-tile-plain" (tile :meadow :dirt)
+     "P-deco-plain" (field-deco)
+     "P-tile-field" (tile :wheat-soil :dirt)
      "P-tile-forest" (tile :forest-floor :dirt)
      "P-tile-mountain" (tile :stone :cliff)
-     "P-deco-field" (field-deco)
+     "P-deco-field" (wheat-deco)
      "P-deco-forest" (forest-deco)
      "P-deco-mountain" (mountain-deco)
      "P-farm" (farm)
@@ -300,8 +313,7 @@
      "P-lumber-mill" (lumber-mill)
      "P-castle-ruin" (castle nil)
      "P-banner-none" (banner :cream)
-     "P-cursor" (cursor :cursor)
-     "P-cursor-build" (cursor :cursor-build)}
+     "P-cursor" (cursor :cursor)}
     (into {}
           (for [t teams
                 :let [n (name t)
@@ -314,15 +326,13 @@
                        [(str "P-banner-" n) (banner cloth)]
                        [(str "P-claim-" n) (claim-ring claim)]
                        [(str "P-cursor-" n) (cursor claim)]
-                       [(str "P-ghost-unit-" n) (ghost (knight t false) g)]
-                       [(str "P-ghost-farm-" n) (ghost (farm) g)]
-                       [(str "P-ghost-mine-" n) (ghost (mine) g)]
-                       [(str "P-ghost-lumber-mill-" n) (ghost (lumber-mill) g)]]]
+                       [(str "P-ghost-unit-" n) (ghost (knight t false) g)]]]
             entry))))
 
 (def palette
   "Material colors, Tunic-like: saturated, warm sun, cool shadows."
-  {:meadow [0.46 0.78 0.20] :forest-floor [0.18 0.52 0.20] :stone [0.50 0.47 0.58]
+  {:meadow [0.46 0.78 0.20] :wheat-soil [0.80 0.62 0.24]
+   :wheat-stalk [0.86 0.70 0.26] :forest-floor [0.18 0.52 0.20] :stone [0.50 0.47 0.58]
    :dirt [0.58 0.32 0.16] :cliff [0.42 0.38 0.55]
   
    :grass-tuft [0.70 0.82 0.30] :flower [0.98 0.85 0.30] :flower-blue [0.55 0.70 1.0]
@@ -339,7 +349,7 @@
    :roof-green [0.26 0.48 0.36] :cream [0.96 0.93 0.84]
    :red-claim [0.95 0.35 0.20] :blue-claim [0.25 0.55 1.0]
    :green-claim [0.30 0.90 0.35] :yellow-claim [1.0 0.82 0.20]
-   :cursor [1.0 0.88 0.35] :cursor-build [0.45 1.0 0.55]
+   :cursor [1.0 0.88 0.35]
    :water [0.02 0.26 0.40] :island [0.40 0.27 0.18]
    :hud-text [1.6 1.55 1.45] :hud-panel [0.05 0.06 0.13] :hud-accent [1.0 0.80 0.30]
    :ghost-red [1.0 0.45 0.32] :ghost-blue [0.42 0.66 1.0]

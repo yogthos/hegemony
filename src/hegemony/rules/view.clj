@@ -32,14 +32,12 @@
                                       :garrison (count (:garrison d))}]
                           c (:tiles d)]
                       [c info]))
-     :turn (select-keys (:turn state) [:player :round :placements-remaining :structures-remaining])
-     :tokens (:tokens state)
+     :turn (select-keys (:turn state) [:player :round :placements-remaining])
      ;; public standing for every seat; building details only for the viewer
      :players (into {}
                     (map (fn [p]
                            [p (cond-> {:armed? (boolean (get-in state [:armed p]))
                                        :income (game/income state p)
-                                       :tokens (get-in state [:tokens p])
                                        :points (game/score state p)
                                        :monopolies (game/monopolies state p)
                                        :out? (contains? out p)}
@@ -61,9 +59,7 @@
   {:occupied "That tile is taken"
    :suicide "Those units would have no liberties"
    :garrisoned "That domain's garrison is too strong to enter"
-   :no-tokens "No building tokens left"
    :no-placements "You have placed your unit this turn"
-   :no-structure-action "You have already built this turn"
    :game-over "The game is over"
    :not-human-turn "Wait for the AI"})
 

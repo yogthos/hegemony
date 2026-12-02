@@ -57,22 +57,16 @@
                      :location [x y 0]}]))))
 
 (defn- placement-preview
-  "Prefab for the pointer at `coord`: a translucent copy of what the
-  current click would put there (unit or building), or a plain frame
-  where nothing can go (or while another seat moves)."
-  [view ui options coord]
+  "Prefab for the pointer at `coord`: a translucent unit where one can go,
+  or a plain frame where nothing can (or while another seat moves)."
+  [view options coord]
   (let [player (get-in view [:turn :player])
         human? (or (not= :ai (:mode options)) (= player (:human-color options)))
         free? (not (or (get-in view [:units coord]) (get-in view [:buildings coord])
                        (get-in view [:castles coord])))
-        terrain (get-in view [:terrain coord])
         p (name player)]
     (cond
       (not human?) "P-cursor"
-      (= :build (:mode ui))
-      (if (and free? terrain (pos? (get-in view [:tokens player] 0)))
-        (str "P-ghost-" (name (board/building-for terrain)) "-" p)
-        "P-cursor-build")
       free? (str "P-ghost-unit-" p)
       :else (str "P-cursor-" p))))
 
@@ -80,7 +74,7 @@
   (when-let [[x y :as c] (:hover ui)]
     (when (and (not (:winner view))
                (< -1 x (:width view)) (< -1 y (:height view)))
-      (let [prefab (placement-preview view ui (:options @state/app) c)
+      (let [prefab (placement-preview view (:options @state/app) c)
             seat (some (fn [t] (when (re-find (re-pattern (str "ghost-unit-" (name t))) prefab) t))
                        (keys facing))]
         [[:piece {:key :cursor
@@ -102,9 +96,8 @@
     "Hot-seat"))
 
 (defn- tile-info [view coord]
-  (cond
-    (nil? coord) ""
-    :else
+  (if (nil? coord)
+    ""
     (let [terrain (get-in view [:terrain coord])
           unit (get-in view [:units coord])
           building (get-in view [:buildings coord])
@@ -124,16 +117,8 @@
                          ", garrison " (:garrison domain))
              (and controller (not unit) (not building)) (str "  -  " (name controller) " land"))))))
 
-(def ^:private mode-help
-  {:build "Build: field = farm, forest = lumber mill, mountain = mine"})
-
-(defn- message [view ui]
-  (let [m (view/status-message view)
-        player (:player view)]
-    (cond
-      (seq m) m
-      (= :build (:mode ui)) (str (mode-help :build) "  (" (get-in view [:tokens player]) " left)")
-      :else "")))
+(defn- message [view]
+  (view/status-message view))
 
 (defn- player-entries [view options player]
   (let [seated? (contains? (set (:seats view)) player)
@@ -149,10 +134,9 @@
      [:hud {:key [player :bar] :name (str tag "ActiveBar") :visible? (and seated? active?)}]
      [:hud {:key [player :banner] :name (str "TurnBanner" tag) :visible? active?}]]))
 
-(defn- button [k name label-name text mode ui overlay?]
+(defn- button [k name label-name text overlay?]
   [[:hud {:key [k :button] :name name :visible? (not overlay?)}]
-   [:hud {:key [k :label] :name label-name :visible? (not overlay?)
-          :text (if (and mode (= mode (:mode ui))) (str "> " text " <") text)}]])
+   [:hud {:key [k :label] :name label-name :visible? (not overlay?) :text text}]])
 
 (defn- hud [view ui]
   (let [winner (:winner view)
@@ -168,12 +152,11 @@
                          (:victory-points view) " to dominate")}]]
       (mapcat #(player-entries view options %) [:red :green :blue :yellow])
       [[:hud {:key :ai :name "HUDAI" :text (str (ai-label options (state/ai-stats)) "   ·   map " (:seed view))}]
-       [:hud {:key :message :name "HUDMessage" :text (message view ui)}]
+       [:hud {:key :message :name "HUDMessage" :text (message view)}]
        [:hud {:key :help :name "HUDHelp"
               :text "Click place   WASD / drag / two fingers scroll   Wheel zoom   C centre\nN new game   2 3 4 players   H hot-seat"}]
        [:hud {:key :tile :name "HUDTile" :text (tile-info view (:hover ui))}]]
-      (button :build "BuildButton" "HUDBuild" "Build  (B)" :build ui overlay?)
-      (button :end-turn "EndTurnButton" "HUDEndTurn" "End turn  (E)" nil ui overlay?)
+      (button :end-turn "EndTurnButton" "HUDEndTurn" "End turn  (E)" overlay?)
       [[:hud {:key :overlay :name "GameOverOverlay" :visible? overlay?}]
        [:hud {:key :game-over :name "HUDGameOver" :text "Game over  -  press N for a new map"
               :visible? overlay?}]

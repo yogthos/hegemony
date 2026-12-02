@@ -6,18 +6,14 @@
 
 (deftest turn-banner
   (testing "human turn in AI mode"
-    (let [b (hud/turn-banner {:turn {:player :red :round 3 :placements-remaining 2
-                                     :structures-remaining 1}} ai-options)]
+    (let [b (hud/turn-banner {:turn {:player :red :round 3 :placements-remaining 2}} ai-options)]
       (is (= :red (:color b)))
       (is (= "YOUR TURN" (:title b)))
-      (is (= "Round 3   ·   2 units  +  1 build" (:detail b))))
-    (testing "slots used up drop out"
-      (is (= "Round 3   ·   1 build"
-             (:detail (hud/turn-banner {:turn {:player :red :round 3 :placements-remaining 0
-                                               :structures-remaining 1}} ai-options))))
+      (is (= "Round 3   ·   2 units" (:detail b))))
+    (testing "one unit"
       (is (= "Round 3   ·   1 unit"
-             (:detail (hud/turn-banner {:turn {:player :red :round 3 :placements-remaining 1
-                                               :structures-remaining 0}} ai-options))))))
+             (:detail (hud/turn-banner {:turn {:player :red :round 3 :placements-remaining 1}}
+                                       ai-options))))))
   (testing "AI turn"
     (let [b (hud/turn-banner {:turn {:player :blue :round 3 :placements-remaining 1}} ai-options)]
       (is (= :blue (:color b)))
@@ -29,26 +25,26 @@
 
 (deftest player-panel
   (testing "points, buffs and supplies are spelled out"
-    (let [p (hud/player-panel :red {:armed? true :income 2 :tokens 4 :points 54
+    (let [p (hud/player-panel :red {:armed? true :income 2 :points 54
                                     :monopolies #{:farm} :farms 1 :mines 1 :mills 2}
                               (assoc ai-options :target 120))]
       (is (= "RED  (you)" (:title p)))
       (is (= ["54 / 120 points" "Armed: units count double" "Farm: +1 unit per turn"
-              "Monopoly: farms" "Left: 4 buildings"]
+              "Monopoly: farms"]
              (:lines p)))))
   (testing "no buffs"
-    (let [p (hud/player-panel :blue {:armed? false :income 1 :tokens 6 :points 0}
+    (let [p (hud/player-panel :blue {:armed? false :income 1 :points 0}
                               (assoc ai-options :target 120))]
       (is (= "BLUE  (AI)" (:title p)))
-      (is (= ["0 / 120 points" "No buffs yet" "Left: 6 buildings"] (:lines p)))))
+      (is (= ["0 / 120 points" "No buffs yet"] (:lines p)))))
   (testing "progress towards armament for the viewer"
-    (is (= ["0 / 120 points" "Mine 1/1  Mill 0/1 for armament" "Left: 6 buildings"]
-           (:lines (hud/player-panel :red {:armed? false :income 1 :tokens 6 :points 0
+    (is (= ["0 / 120 points" "Mine 1/1  Mill 0/1 for armament"]
+           (:lines (hud/player-panel :red {:armed? false :income 1 :points 0
                                            :farms 0 :mines 1 :mills 0}
                                      (assoc ai-options :target 120))))))
   (testing "a seat that is out"
     (is (= "GREEN  (AI)  -  out"
-           (:title (hud/player-panel :green {:out? true :tokens 0 :points 3}
+           (:title (hud/player-panel :green {:out? true :points 3}
                                      {:mode :ai :human-color :red :ai-colors #{:green :blue}}))))))
 
 (deftest several-ai-seats

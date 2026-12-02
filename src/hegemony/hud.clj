@@ -15,18 +15,15 @@
 (defn turn-banner
   "Title, detail line and team colour for whoever is to move."
   [view {:keys [mode human-color] :as options}]
-  (let [{:keys [player round placements-remaining structures-remaining]} (:turn view)
+  (let [{:keys [player round placements-remaining]} (:turn view)
         team (str/upper-case (name player))]
     {:color player
      :title (cond
               (and (= :ai mode) (= player human-color)) "YOUR TURN"
               (contains? (ai-colors options) player) (str team " (AI) IS MOVING")
               :else (str team "'S TURN"))
-     ;; what is left of the turn: units, and the one build
-     :detail (str "Round " round "   ·   "
-                  (str/join "  +  " (cond-> []
-                                      (pos? (or placements-remaining 0)) (conj (plural placements-remaining "unit"))
-                                      (pos? (or structures-remaining 0)) (conj "1 build"))))}))
+     ;; units left to place this turn
+     :detail (str "Round " round "   ·   " (plural (or placements-remaining 0) "unit"))}))
 
 (def ^:private kind-plural {:farm "farms" :mine "mines" :lumber-mill "lumber mills"})
 
@@ -34,7 +31,7 @@
   "Header and lines for one player's panel: points towards the target,
   buffs, monopolies and supplies. Building counts are only present for the
   viewer, so the armament hint shows on their own panel."
-  [player {:keys [armed? income tokens points monopolies out? mines mills]}
+  [player {:keys [armed? income points monopolies out? mines mills]}
    {:keys [mode human-color target] :as options}]
   (let [who (cond (not= :ai mode) ""
                   (= player human-color) "  (you)"
@@ -51,8 +48,7 @@
      :lines (-> [(str (or points 0) " / " target " points")]
                 (into (cond hint (conj buffs hint)
                             (empty? buffs) ["No buffs yet"]
-                            :else buffs))
-                (conj (str "Left: " (plural (or tokens 0) "building"))))}))
+                            :else buffs)))}))
 
 ;; --- camera ------------------------------------------------------------------
 

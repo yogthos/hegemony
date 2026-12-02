@@ -1,6 +1,6 @@
 (ns hegemony.rules.game
-  "Turn flow for two to four players: unit and building placement, income,
-  scoring and victory."
+  "Turn flow for two to four players: unit placement, captures, building
+  control, income, scoring and victory. Buildings come with the map."
   (:require [hegemony.rules.board :as board]
             [hegemony.rules.placement :as placement]
             [hegemony.rules.regions :as regions]))
@@ -29,11 +29,6 @@
                    (and (= kind k)
                         (= player (get-in state [:analysis :buildings coord :owner]))))
                  (:buildings state))))
-
-(defn controlled-count
-  "Tiles scoring for `player`."
-  [state player]
-  (count (filter #(= player (val %)) (get-in state [:analysis :control]))))
 
 (defn unit-count [state player]
   (count (filter #(= player (:owner (val %))) (:units state))))
@@ -94,7 +89,9 @@
   "Fill keys that older saved states lack."
   [state]
   (let [ps (players state)]
-    (cond-> (dissoc state :walls :wall-tokens :revealed)
+    (cond-> (-> state
+                (dissoc :walls :wall-tokens :revealed :tokens)
+                (update :turn dissoc :structures-remaining))
       (nil? (:players state)) (assoc :players ps)
       (nil? (:castles state)) (assoc :castles {})
       (nil? (:out state)) (assoc :out #{}))))
@@ -123,12 +120,14 @@
        :castles (into {} (map (fn [[p c]] [c p])) starts)
        :out #{}
        :units (into {} (map (fn [[p c]] [c {:owner p}])) first-units)
-       :buildings {}
-       :tokens (zipmap ps (repeat (:building-tokens config)))
+       ;; a neutral building on every resource site
+       :buildings (into {}
+                        (keep (fn [[c t]] (when-let [kind (board/building-for t)]
+                                            [c {:kind kind}])))
+                        (:terrain generated))
        :armed (zipmap ps (repeat false))
        :analysis {}
-       :turn {:player (:initial-player generated) :round 1 :placements-remaining 1
-              :structures-remaining 1}
+       :turn {:player (:initial-player generated) :round 1 :placements-remaining 1}
        :history []
        :winner nil
        :victory nil})))
@@ -200,24 +199,13 @@
                       0)]
           (assoc state' :turn {:player next-player
                                :round round'
-                               :placements-remaining (+ bonus (income state' next-player))
-                               :structures-remaining 1}))))))
+                               :placements-remaining (+ bonus (income state' next-player))}))))))
 
-(defn- structure-left?
-  "Can the current player still build this turn?"
+(defn- finish-placement
+  "Use up one placement; the turn ends with the last."
   [state]
-  (let [player (get-in state [:turn :player])]
-    (and (pos? (get-in state [:turn :structures-remaining] 0))
-         (pos? (get-in state [:tokens player] 0)))))
-
-(defn- finish-action
-  "Use up one action from `slot` (:placements-remaining for a unit,
-  :structures-remaining for a build); the turn ends when
-  nothing is left to do."
-  [state slot]
-  (let [state' (update-in state [:turn slot] (fnil dec 1))]
-    (if (or (pos? (get-in state' [:turn :placements-remaining]))
-            (structure-left? state'))
+  (let [state' (update-in state [:turn :placements-remaining] (fnil dec 1))]
+    (if (pos? (get-in state' [:turn :placements-remaining]))
       {:state state' :turn-ended? false}
       {:state (end-turn state') :turn-ended? true})))
 
@@ -226,12 +214,11 @@
       (contains? (:buildings state) coord)
       (contains? (:castles state) coord)))
 
-(defn- precheck [state coord slot]
+(defn- precheck [state coord]
   (cond
     (:winner state) :game-over
     (not (board/in-bounds? (:board state) coord)) :out-of-bounds
-    (not (pos? (get-in state [:turn slot] 1)))
-    (if (= slot :placements-remaining) :no-placements :no-structure-action)
+    (not (pos? (get-in state [:turn :placements-remaining] 1))) :no-placements
     (occupied? state coord) :occupied
     :else nil))
 
@@ -270,7 +257,7 @@
   "Place the current player's unit at `coord`."
   [state coord]
   (let [player (get-in state [:turn :player])]
-    (if-let [reason (or (precheck state coord :placements-remaining) (breach-check state player coord))]
+    (if-let [reason (or (precheck state coord) (breach-check state player coord))]
       {:ok? false :reason reason :state state}
       (let [result (resolve-captures state (assoc (:units state) coord {:owner player})
                                      (:buildings state) player)]
@@ -280,39 +267,13 @@
                            (assoc :units (:units result))
                            (update :history conj [:place player coord (:captured result)])
                            recompute)
-                {:keys [state turn-ended?]} (finish-action state' :placements-remaining)]
+                {:keys [state turn-ended?]} (finish-placement state')]
             {:ok? true :state state :captured (:captured result) :turn-ended? turn-ended?}))))))
 
-(defn build
-  "Spend a building token on a free tile; terrain decides the building."
-  [state coord]
-  (let [player (get-in state [:turn :player])]
-    (if-let [reason (or (precheck state coord :structures-remaining)
-                        (when-not (pos? (get-in state [:tokens player])) :no-tokens)
-                        (breach-check state player coord))]
-      {:ok? false :reason reason :state state}
-      (let [b (:board state)
-            kind (board/building-for (get-in b [:terrain coord]))
-            buildings (assoc (:buildings state) coord {:kind kind :builder player})
-            result (resolve-captures state (:units state) buildings player)]
-        ;; a building that would choke the builder's own units is refused
-        (if (seq (:own-dead result))
-          {:ok? false :reason :suicide :state state}
-          (let [state' (-> state
-                           (assoc :units (:units result) :buildings buildings)
-                           (update-in [:tokens player] dec)
-                           (update :history conj [:build player coord kind (:captured result)])
-                           recompute)
-                {:keys [state turn-ended?]} (finish-action state' :structures-remaining)]
-            {:ok? true :state state :kind kind :captured (:captured result)
-             :turn-ended? turn-ended?}))))))
-
 (defn apply-action
-  "[:place c] | [:build c] | [:end-turn] → result
-  map with :state."
+  "[:place c] | [:end-turn] → result map with :state."
   [state [kind coord]]
   (case kind
     :place (place state coord)
-    :build (build state coord)
     :end-turn {:ok? true :state (end-turn state) :turn-ended? true}
     {:ok? false :reason :unknown-action :state state}))

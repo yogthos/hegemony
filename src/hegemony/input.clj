@@ -77,28 +77,12 @@
   (when (not= coord (:hover @state/ui))
     (swap! state/ui assoc :hover coord)))
 
-(defn toggle-mode!
-  "Switch clicks to `mode` (:build), or back to placing
-  units when it is already on."
-  [mode]
-  (swap! state/ui update :mode #(if (= % mode) nil mode)))
-
-(def ^:private button-mode {"BuildButton" :build})
-
 (defn activate! [{:keys [button coord]}]
-  (let [view (state/view)
-        mode (:mode @state/ui)]
-    (cond
-      (:winner view) nil
-      (= "EndTurnButton" button) (state/dispatch! [:end-turn])
-      (button-mode button) (toggle-mode! (button-mode button))
-      (and coord mode)
-      (let [response (state/dispatch! [mode coord])]
-        (when (get-in response [:last-result :ok?])
-          (swap! state/ui assoc :mode nil))
-        response)
-      coord (state/dispatch! [:place coord])
-      :else nil)))
+  (cond
+    (:winner (state/view)) nil
+    (= "EndTurnButton" button) (state/dispatch! [:end-turn])
+    coord (state/dispatch! [:place coord])
+    :else nil))
 
 (defn click-at! [normalized]
   (activate! (pick-at normalized)))
@@ -195,14 +179,12 @@
   ([players]
    (let [{:keys [config seed]} (state/current)
          config (cond-> config players (assoc :players players))]
-     (swap! state/ui assoc :mode nil)
      (state/start! config (inc seed) (select-keys (:options @state/app) [:search]))
      (reset-view!)
      (state/refresh-view!))))
 
 (defn- new-hotseat-game! []
   (let [{:keys [config seed]} (state/current)]
-    (swap! state/ui assoc :mode nil)
     (state/start-hotseat! config (inc seed))
     (reset-view!)
     (state/refresh-view!)))
@@ -220,9 +202,6 @@
     (hover! coord))
   (when (edge-pressed? "LEFTMOUSE")
     (click!))
-  (when (edge-pressed? "BKEY") (toggle-mode! :build))
-  (when (edge-pressed? "ESCKEY")
-    (swap! state/ui assoc :mode nil))
   ;; keys, screen edges and right-drag scroll; the wheel zooms
   (let [speed (* 0.012 (ortho))
         key (fn [& ks] (if (some bge/key-down? ks) 1 0))

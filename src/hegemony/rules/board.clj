@@ -1,14 +1,15 @@
 (ns hegemony.rules.board
-  "Seeded, rotationally symmetric terrain generation.
+  "Seeded, rotationally symmetric board generation.
 
-  Fairness comes from construction: every terrain value is the average of a
-  cell and its three quarter-turn counterparts, so each of the four seats
-  (red, green, blue, yellow, one per side) looks out on an exact rotated
-  copy of the same land. `valid-board?` re-checks that and also rejects
-  boards where a start lacks nearby fields, forests or mountains."
+  The board is plain land with a few resource sites: fields, forests and
+  mountains, each holding a farm, lumber mill or mine from the start. Sites are placed in quarter-turn orbits, so each of the four
+  seats (red, green, blue, yellow, one per side) looks out on an exact
+  rotated copy of the same land. Every castle gets one site of each kind
+  nearby; the rest lie away from all castles, for the seats to fight over.
+  Sites never touch, so one unit cannot hold two."
   (:require [hegemony.rules.random :as random]))
 
-(def terrains [:field :forest :mountain])
+(def terrains [:plain :field :forest :mountain])
 
 (def building-for {:field :farm :forest :lumber-mill :mountain :mine})
 
@@ -30,10 +31,14 @@
    :players 2
    ;; castles, one per side; each is a quarter turn from the previous seat
    :starts {:red [10 2] :green [17 10] :blue [9 17] :yellow [2 9]}
-   :building-tokens 6
-   ;; target share of mountain and forest; the rest is field
-   :terrain-share {:mountain 0.24 :forest 0.32}
-   :fairness {:radius 5 :min-each 4}
+   ;; resource sites of each kind per seat: the first near its castle, the
+   ;; rest out in contested land
+   :sites {:field 2 :forest 2 :mountain 2}
+   ;; sites keep this many plain tiles between them (Chebyshev distance - 1)
+   :site-gap 2
+   ;; home sites lie within this many steps of the castle; contested ones
+   ;; at least `contested` steps from every castle
+   :fairness {:radius 5 :contested 5}
    :open-region-limit 30
    ;; komi: extra placements on the first turn of every seat after the first
    :second-player-bonus 1
@@ -47,9 +52,12 @@
 (defn victory-points [config n]
   (get-in config [:victory-points n] 120))
 
-(defn in-bounds? [board [x y]]
-  (and (<= 0 x) (< x (:width board))
-       (<= 0 y) (< y (:height board))))
+(defn in-bounds? [board c]
+  (and (vector? c) (= 2 (count c))
+       (let [[x y] c]
+         (and (integer? x) (integer? y)
+              (<= 0 x) (< x (:width board))
+              (<= 0 y) (< y (:height board))))))
 
 (defn adjacent [[x y]]
   [[(dec x) y] [(inc x) y] [x (dec y)] [x (inc y)]])
@@ -92,6 +100,9 @@
 (defn manhattan [[x1 y1] [x2 y2]]
   (+ (Math/abs (long (- x1 x2))) (Math/abs (long (- y1 y2)))))
 
+(defn chebyshev [[x1 y1] [x2 y2]]
+  (max (Math/abs (long (- x1 x2))) (Math/abs (long (- y1 y2)))))
+
 (defn terrain-near
   "How many tiles of `kind` lie within Manhattan `radius` of `coord`."
   [board coord kind radius]
@@ -99,61 +110,54 @@
                        (<= (manhattan coord %) radius))
                  (coords board))))
 
-(defn- smooth [board values passes]
-  (let [w (:width board)
-        at (fn [v [x y]] (nth v (+ x (* y w))))]
-    (loop [v values n passes]
-      (if (zero? n)
-        v
-        (recur (mapv (fn [[x y]]
-                       (let [cells (for [dy [-1 0 1] dx [-1 0 1]
-                                         :let [c [(+ x dx) (+ y dy)]]
-                                         :when (in-bounds? board c)]
-                                     (at v c))]
-                         (/ (reduce + cells) (count cells))))
-                     (coords board))
-               (dec n))))))
+(defn- start-area
+  "Castles, the tiles around them and the first units: kept plain."
+  [board starts]
+  (into #{} (mapcat (fn [s] (conj (neighbors board s) s (unit-start board s))))
+        (vals starts)))
 
-(defn- symmetric-field
-  "Smoothed noise in which each cell equals its rotated counterpart."
-  [board seed]
-  (let [w (:width board)
-        raw (smooth board (random/uniform-floats seed (* w (:height board))) 2)
-        at (fn [[x y]] (nth raw (+ x (* y w))))]
-    (into {} (map (fn [c] [c (/ (reduce + (map at (rotations board c))) 4.0)]))
-          (coords board))))
-
-(defn- top-share
-  "The `share` fraction of `cells` with the highest field value."
-  [field cells share]
-  (let [n (Math/round (* share (count cells)))]
-    (set (take n (sort-by (fn [c] [(- (field c)) c]) cells)))))
+(defn- place-sites
+  "{coord kind} for the resource sites, or nil when the seed leaves no room.
+  Each pick is a cell together with its three quarter-turn copies."
+  [board config seed]
+  (let [all-starts (:starts config)
+        home (:red all-starts)
+        reserved (start-area board all-starts)
+        {:keys [radius contested]} (:fairness config)
+        gap (inc (:site-gap config))
+        cells (random/shuffled seed (coords board))
+        fits? (fn [sites c]
+                (let [orbit (rotations board c)]
+                  (and (not-any? reserved orbit)
+                       (every? (fn [o] (every? #(>= (chebyshev o %) gap) (keys sites))) orbit)
+                       (every? (fn [[a b]] (or (= a b) (>= (chebyshev a b) gap)))
+                               (for [a orbit b orbit] [a b])))))
+        add (fn [sites kind where?]
+              (when-let [c (first (filter #(and (where? %) (fits? sites %)) cells))]
+                (into sites (map (fn [o] [o kind])) (rotations board c))))
+        near-home? #(<= 2 (manhattan % home) radius)
+        contested? (fn [c] (every? #(>= (manhattan c %) contested) (vals all-starts)))
+        kinds (remove #{:plain} terrains)
+        ;; one site of each kind by every castle, then the rest round-robin
+        plan (concat (map (fn [k] [k near-home?]) kinds)
+                     (for [round (range 1 (reduce max (vals (:sites config))))
+                           k kinds
+                           :when (< round (get-in config [:sites k]))]
+                       [k contested?]))]
+    (reduce (fn [sites [kind where?]] (or (add sites kind where?) (reduced nil)))
+            {} plan)))
 
 (defn- terrain-for [board config seed]
-  (let [elevation (symmetric-field board seed)
-        moisture (symmetric-field board (+ 7919 (* 31 seed)))
-        all (vec (coords board))
-        {:keys [mountain forest]} (:terrain-share config)
-        mountains (top-share elevation all mountain)
-        forests (top-share moisture (remove mountains all)
-                           (/ forest (- 1.0 mountain)))
-        ;; every seat's castle and first unit stand on open field
-        start-area (into #{} (mapcat (fn [s] (conj (neighbors board s) s
-                                                   (unit-start board s))))
-                         (vals (:starts config)))]
-    (into {}
-          (map (fn [c]
-                 [c (cond (contains? start-area c) :field
-                          (contains? mountains c) :mountain
-                          (contains? forests c) :forest
-                          :else :field)]))
-          all)))
+  (when-let [sites (place-sites board config seed)]
+    (into {} (map (fn [c] [c (get sites c :plain)])) (coords board))))
 
 (defn valid-board? [board config]
   (let [starts (:starts config)
         players (seats-for (:players config 2))
-        {:keys [radius min-each]} (:fairness config)
-        terrain (:terrain board)]
+        radius (get-in config [:fairness :radius])
+        terrain (:terrain board)
+        sites (filter #(building-for (terrain %)) (coords board))
+        gap (inc (:site-gap config))]
     (and (= (:width config) (:width board))
          (= (:height config) (:height board))
          (= (select-keys starts players) (:starts board))
@@ -164,8 +168,11 @@
          (every? (fn [c] (and (contains? (set terrains) (terrain c))
                               (= (terrain c) (terrain (rotate-quarter board c)))))
                  (coords board))
+         (= (count sites) (* 4 (reduce + (vals (:sites config)))))
+         (every? (fn [a] (every? #(or (= a %) (>= (chebyshev a %) gap)) sites)) sites)
          (every? (fn [start]
-                   (every? #(<= min-each (terrain-near board start % radius)) terrains))
+                   (every? #(pos? (terrain-near board start % radius))
+                           (remove #{:plain} terrains)))
                  (vals starts)))))
 
 (defn generate-board
@@ -179,9 +186,10 @@
               :initial-player (nth players (mod seed (count players)))}]
     (loop [attempt 0
            terrain-seed seed]
-      (let [board (assoc base :terrain (terrain-for base config terrain-seed))]
+      (let [terrain (terrain-for base config terrain-seed)
+            board (assoc base :terrain terrain)]
         (cond
-          (valid-board? board config) board
+          (and terrain (valid-board? board config)) board
           (>= attempt 200) (throw (ex-info "Could not generate a fair board"
                                            {:seed seed}))
           :else (recur (inc attempt)

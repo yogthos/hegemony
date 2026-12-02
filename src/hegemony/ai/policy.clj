@@ -3,9 +3,8 @@
 
   The policy scores candidate actions from local shape: captures, saving
   groups in atari, sealing domains (shape/closers), closing gaps in unit
-  lines, garrisoning threatened domains, invading weak ones, placing
-  and structures in pockets. The value head
-  scores a position from points, nearly enclosed land (shape/potential),
+  lines, garrisoning threatened domains, invading weak ones, and winning
+  control of buildings. The value head scores a position from points, nearly enclosed land (shape/potential),
   income, armament, units and liberties, against the strongest rival."
   (:require [hegemony.ai.shape :as shape]
             [hegemony.rules.board :as board]
@@ -138,53 +137,6 @@
                   ;; early on, frame the land around the castle
                   (if (<= 2 home 5) 1.5 0.0))]))))
 
-(defn- pockets
-  "Own enclosed areas that only lack a structure: {tile area-size}."
-  [state player]
-  (into {}
-        (for [r (get-in state [:analysis :regions])
-              :when (and (= player (:player r)) (= :no-structure (:reason r))
-                         (seq (:members r)))
-              c (:tiles r)]
-          [c (+ (count (:tiles r)) (count (:members r)))])))
-
-(defn- build-scores [state player]
-  (when (pos? (get-in state [:tokens player] 0))
-    (let [b (:board state)
-          units (:units state)
-          analysis (:analysis state)
-          strength #(game/strength state %)
-          pocket (pockets state player)
-          kinds-held (frequencies (keep #(get-in state [:buildings % :kind])
-                                        (mapcat :structures
-                                                (filter #(= player (:owner %)) (:domains analysis)))))
-          need-farm? (zero? (game/controlled-buildings state player :farm))
-          need-mine? (zero? (game/controlled-buildings state player :mine))
-          need-mill? (zero? (game/controlled-buildings state player :lumber-mill))]
-      (for [coord (board/coords b)
-            :when (free? state coord)
-            :let [d (regions/domain-at analysis coord)
-                  kind (board/building-for (get-in b [:terrain coord]))
-                  want (case kind
-                         :farm (if need-farm? 10.0 3.0)
-                         :mine (if need-mine? 9.0 3.0)
-                         :lumber-mill (if need-mill? 9.0 3.0))
-                  nbrs (board/neighbors b coord)
-                  mine (* (strength player) (count (filter #(= player (get-in units [% :owner])) nbrs)))
-                  theirs (reduce + 0 (map (fn [c] (if-let [o (get-in units [c :owner])]
-                                                    (if (= o player) 0 (strength o)) 0))
-                                          nbrs))]
-            :when (cond
-                    (and d (= player (:owner d))) true
-                    d false
-                    (contains? pocket coord) true
-                    :else (> mine theirs))]
-        [coord (cond
-                 (and d (= player (:owner d)))
-                 (+ want 3.0 (if (= 1 (get kinds-held kind 0)) 5.0 0.0))
-                 (contains? pocket coord) (+ want (pocket coord))
-                 :else (+ want (* 1.5 (- mine theirs))))]))))
-
 (defn- framework-delta
   "How much a blocking piece at `coord` grows `player`'s nearly enclosed
   land against the best rival's (shape/potential before and after)."
@@ -210,9 +162,7 @@
    (let [player (get-in state [:turn :player])]
      (if (:winner state)
        []
-       ;; a turn is one unit and one structure action: offer only what is left
        (let [unit? (pos? (get-in state [:turn :placements-remaining] 0))
-             structure? (pos? (get-in state [:turn :structures-remaining] 0))
              geometry (shape-of state player)
              top (fn [kind n scored]
                    (->> scored
@@ -223,9 +173,7 @@
                       (cond->> (placement-scores state player geometry)
                         deep? (#(with-framework state player % 24))))
              all (sort-by (fn [c] [(- (:score c)) (:action c)])
-                          (concat (top :place 12 places)
-                                  (when structure?
-                                    (concat (top :build 4 (build-scores state player))))))
+                          (top :place 12 places))
              weights (map #(Math/exp (/ (:score %) 6.0)) all)
              total (+ 0.01 (reduce + weights))]
          (conj (mapv (fn [c w] (assoc c :prior (/ w total))) all weights)

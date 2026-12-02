@@ -13,11 +13,9 @@
 (defn scenario
   "A fresh game on an all-`terrain` board with exactly the given units and
   buildings, red to move."
-  [{:keys [units buildings castles terrain overrides player placements structures
-           tokens round players]
-    :or {terrain :field player :red placements 1 structures 1 round 2 players 2}}]
+  [{:keys [units buildings castles terrain overrides player placements round players]
+    :or {terrain :plain player :red placements 1 round 2 players 2}}]
   (let [base (game/new-game (assoc config :players players) 7)
-        seats (board/seats-for players)
         b (:board base)
         coords (set (all-coords b))
         terrain-map (merge (zipmap coords (repeat terrain)) overrides)]
@@ -27,9 +25,7 @@
              :units (into {} (map (fn [[c o]] [c {:owner o}])) units)
              :buildings (into {} (map (fn [[c k]] [c {:kind k}])) buildings)
              :castles (or castles {})
-             :tokens (or tokens (zipmap seats (repeat 6)))
-             :turn {:player player :round round :placements-remaining placements
-                    :structures-remaining structures}))))
+             :turn {:player player :round round :placements-remaining placements}))))
 
 (defn- ring
   "Coordinates on the border of the square [lo, hi]²."
@@ -47,19 +43,36 @@
 
 (deftest generation-is-fair
   (doseq [seed (range 1 25)]
-    (let [b (board/generate-board config seed)]
+    (let [b (board/generate-board config seed)
+          terrain (:terrain b)
+          sites (filter #(board/building-for (terrain %)) (all-coords b))]
       (testing (str "seed " seed)
         (is (board/valid-board? b config))
-        (is (every? (fn [c] (= (get-in b [:terrain c])
-                               (get-in b [:terrain (board/rotate b c)])))
-                    (all-coords b))
-            "terrain is identical under 180 degree rotation")
-        (is (= #{:field :forest :mountain} (set (vals (:terrain b)))))
+        (is (every? (fn [c] (= (terrain c) (terrain (board/rotate-quarter b c)))) (all-coords b))
+            "every seat looks out on the same land")
+        (is (= #{:plain :field :forest :mountain} (set (vals terrain))))
+        (testing "resource sites are few and spread out"
+          (is (= (* 4 (reduce + (vals (:sites config)))) (count sites)))
+          (is (every? (fn [[a c]] (or (= a c) (> (board/chebyshev a c) 1)))
+                      (for [a sites c sites] [a c]))
+              "no two sites touch, so one unit cannot hold two"))
         (doseq [[_ start] (:starts b)]
-          (is (= :field (get-in b [:terrain start])))
+          (is (= :plain (terrain start)))
           (doseq [kind [:field :forest :mountain]]
-            (is (<= (get-in config [:fairness :min-each])
-                    (board/terrain-near b start kind (get-in config [:fairness :radius]))))))))))
+            (is (<= 1 (board/terrain-near b start kind (get-in config [:fairness :radius])))
+                (str "a " (name kind) " near every castle"))))))))
+
+(deftest buildings-come-with-the-map
+  (let [s (game/new-game config 42)
+        terrain (get-in s [:board :terrain])
+        sites (set (filter #(board/building-for (terrain %)) (keys terrain)))]
+    (is (= sites (set (keys (:buildings s)))) "a building on every site, none elsewhere")
+    (is (every? (fn [[c b]] (= (board/building-for (terrain c)) (:kind b))) (:buildings s))
+        "the site sets the kind")
+    (is (every? #(nil? (:owner %)) (vals (get-in s [:analysis :buildings])))
+        "nobody holds a building at the start")
+    (is (= :unknown-action (:reason (game/apply-action s [:build (first sites)])))
+        "there is no build action")))
 
 (deftest board-is-20-by-20
   (let [b (board/generate-board config 42)]
@@ -84,8 +97,8 @@
                                    (zipmap (ring 12 16) (repeat :blue)))
                      :buildings {[1 1] :mine [3 3] :lumber-mill [13 13] :farm}})
         v (view/project s :blue)]
-    (is (= {:armed? true :income 1 :tokens 6} (select-keys (get-in v [:players :red]) [:armed? :income :tokens])))
-    (is (= {:armed? false :income 2 :tokens 6} (select-keys (get-in v [:players :blue]) [:armed? :income :tokens])))
+    (is (= {:armed? true :income 1} (select-keys (get-in v [:players :red]) [:armed? :income])))
+    (is (= {:armed? false :income 2} (select-keys (get-in v [:players :blue]) [:armed? :income])))
     (testing "own building details only for the viewer"
       (is (contains? (get-in v [:players :blue]) :mines))
       (is (not (contains? (get-in v [:players :red]) :mines))))
@@ -102,9 +115,9 @@
             (board/unit-start b (:blue starts)) {:owner :blue}} (:units s)))
     (is (= [10 3] (board/unit-start b (:red starts))) "the first unit faces the centre")
     (is (nil? (:walls s)) "no walls")
-    (is (= {:red 6 :blue 6} (:tokens s)))
     (is (= 1 (get-in s [:turn :placements-remaining])))
-    (is (= 1 (get-in s [:turn :structures-remaining])))))
+    (is (not (contains? s :tokens)) "no building tokens")
+    (is (not (contains? (:turn s) :structures-remaining)))))
 
 ;; --- captures --------------------------------------------------------------
 
@@ -185,25 +198,6 @@
 
 ;; --- buildings -------------------------------------------------------------
 
-(deftest build-requires-free-tile-and-tokens
-  (let [s (scenario {:units {[0 0] :red} :overrides {[3 3] :mountain [4 4] :forest} :placements 2})]
-    (testing "kind follows terrain"
-      (let [r (game/build s [3 3])]
-        (is (:ok? r))
-        (is (= :mine (get-in r [:state :buildings [3 3] :kind])))
-        (is (= :red (get-in r [:state :buildings [3 3] :builder])))
-        (is (= 5 (get-in r [:state :tokens :red])))))
-    (is (= :lumber-mill (get-in (game/build s [4 4]) [:state :buildings [4 4] :kind])))
-    (is (= :farm (get-in (game/build s [8 8]) [:state :buildings [8 8] :kind])))
-    (testing "no tokens"
-      (is (= :no-tokens (:reason (game/build (assoc-in s [:tokens :red] 0) [3 3])))))
-    (testing "occupied"
-      (is (= :occupied (:reason (game/build s [0 0]))))
-      (is (= :occupied (:reason (game/build (:state (game/build (assoc-in s [:turn :structures-remaining] 2) [3 3])) [3 3])))))
-    (testing "units cannot be placed on buildings"
-      (let [s' (scenario {:units {[0 0] :red} :buildings {[3 3] :farm} :placements 2})]
-        (is (= :occupied (:reason (game/place s' [3 3]))))))))
-
 (deftest building-control-by-correlation-of-forces
   ;; far-off units of both colours keep the open board contested
   (let [ctl (fn [units] (get-in (scenario {:units (merge {[19 0] :red [19 19] :blue} units)
@@ -228,7 +222,7 @@
 
 (deftest farm-income
   (let [s (scenario {:units (merge (zipmap (ring 3 7) (repeat :red)) {[15 15] :blue})
-                     :buildings {[4 4] :farm} :player :blue :structures 0})
+                     :buildings {[4 4] :farm} :player :blue})
         s' (:state (game/place s [15 14]))]
     (is (= :red (get-in s' [:turn :player])))
     (is (= 2 (get-in s' [:turn :placements-remaining])) "1 base + 1 for holding a farm"))
@@ -247,7 +241,7 @@
   (testing "open land and units without a structure score nothing"
     (let [s (scenario {:units {[6 6] :red [6 7] :red [12 12] :blue}})]
       (is (empty? (controlled s :red)))
-      (is (zero? (game/controlled-count s :red)))))
+      (is (zero? (count (controlled s :red))))))
   (testing "an enclosed area without a structure scores nothing"
     (let [s (scenario {:units (merge (zipmap (ring 3 7) (repeat :red)) {[19 19] :blue})})]
       (is (empty? (controlled s :red)))))
@@ -262,13 +256,13 @@
   (testing "size does not matter"
     (let [s (scenario {:units (merge (zipmap (ring 2 14) (repeat :red)) {[19 19] :blue})
                        :buildings {[8 8] :mine}})]
-      (is (= (* 13 13) (game/controlled-count s :red)))))
+      (is (= (* 13 13) (count (controlled s :red))))))
   (testing "the board edge closes a domain"
     (let [wall (for [x (range 0 6)] [x 5])
           wall (concat wall (for [y (range 0 5)] [5 y]))
           s (scenario {:units (merge (zipmap wall (repeat :red)) {[19 19] :blue})
                        :buildings {[1 1] :farm}})]
-      (is (= 36 (game/controlled-count s :red)))))
+      (is (= 36 (count (controlled s :red))))))
   (testing "an enemy unit inside spoils the domain"
     (let [s (scenario {:units (merge (zipmap (ring 2 14) (repeat :red)) {[8 9] :blue})
                        :buildings {[8 8] :mine}})]
@@ -280,7 +274,7 @@
   (testing "a player alone on the board owns all of it"
     ;; only reachable by elimination, which ends the game anyway
     (let [s (scenario {:units {[5 5] :red} :buildings {[5 6] :farm}})]
-      (is (= 400 (game/controlled-count s :red))))))
+      (is (= 400 (count (controlled s :red)))))))
 
 (deftest board-has-quarter-turn-symmetry
   (doseq [seed [1 2 3]]
@@ -341,7 +335,6 @@
         d (first (get-in s [:analysis :domains]))]
     (is (= #{[8 9]} (:garrison d)))
     (is (= :garrisoned (:reason (game/place s [5 5]))) "siege 1 does not beat garrison 1")
-    (is (= :garrisoned (:reason (game/build s [5 5]))))
     (let [s2 (scenario {:units (assoc units [9 15] :blue) :buildings {[8 8] :farm} :player :blue})
           r (game/place s2 [5 5])]
       (is (:ok? r) "siege 2 beats garrison 1")
@@ -388,31 +381,25 @@
     (is (= 400 (count (:terrain v))))
     (is (= :blue (get-in v [:units blue-unit :owner])) "every unit is in view")))
 
-(deftest a-turn-is-one-unit-and-one-structure
+(deftest bad-coordinates-are-refused
+  (let [s (scenario {:units {[4 4] :red [15 15] :blue}})]
+    (is (= :out-of-bounds (:reason (game/place s nil))))
+    (is (= :out-of-bounds (:reason (game/place s [20 3]))))
+    (is (= :out-of-bounds (:reason (game/apply-action s [:place "x"]))))))
+
+(deftest a-turn-is-units-only
   (let [s (scenario {:units {[4 4] :red [15 15] :blue}})
-        r1 (game/place s [4 5])]
-    (is (:ok? r1))
-    (is (false? (:turn-ended? r1)) "the structure action is still open")
-    (is (= :red (get-in r1 [:state :turn :player])))
-    (testing "a second unit is refused"
-      (is (= :no-placements (:reason (game/place (:state r1) [4 6])))))
-    (let [r2 (game/build (:state r1) [3 3])]
-      (is (:ok? r2))
-      (is (:turn-ended? r2))
-      (is (= :blue (get-in r2 [:state :turn :player])))))
-  (testing "either order; one structure only"
-    (let [r1 (game/build (scenario {:units {[4 4] :red [15 15] :blue}}) [8 8])]
-      (is (:ok? r1))
-      (is (false? (:turn-ended? r1)))
-      (is (= :no-structure-action (:reason (game/build (:state r1) [3 3]))))
-      (is (:turn-ended? (game/place (:state r1) [4 5])))))
-  (testing "with no buildings left, the unit ends the turn"
-    (let [s (scenario {:units {[4 4] :red [15 15] :blue}
-                       :tokens {:red 0 :blue 6}})]
-      (is (:turn-ended? (game/place s [4 5])))))
-  (testing "a new turn opens both slots"
-    (let [s' (game/end-turn (scenario {:units {[4 4] :red [15 15] :blue}}))]
-      (is (= 1 (get-in s' [:turn :structures-remaining]))))))
+        r (game/place s [4 5])]
+    (is (:ok? r))
+    (is (:turn-ended? r) "the last unit ends the turn")
+    (is (= :blue (get-in r [:state :turn :player]))))
+  (testing "with two units the turn waits for the second"
+    (let [r (game/place (scenario {:units {[4 4] :red [15 15] :blue} :placements 2}) [4 5])]
+      (is (false? (:turn-ended? r)))
+      (is (= 1 (get-in r [:state :turn :placements-remaining])))))
+  (testing "units cannot go on buildings"
+    (let [s (scenario {:units {[0 0] :red} :buildings {[3 3] :farm}})]
+      (is (= :occupied (:reason (game/place s [3 3])))))))
 
 (deftest there-are-no-walls-or-expansions
   (let [s (scenario {:units (merge (zipmap (ring 3 7) (repeat :red)) {[19 19] :blue})
