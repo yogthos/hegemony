@@ -78,7 +78,7 @@ The HUD is a fixed overlay on a camera-parented root, so the map scrolls and zoo
 - **Left click:** place a unit on any empty tile.
 - **E** or **End Turn:** end the turn early; it ends by itself after your last unit.
 - **WASD**, arrow keys, screen edges, **right-drag** or a **two-finger touchpad swipe:** scroll the map. **Mouse wheel** or **pinch:** zoom. **C:** recentre on your start.
-- **Pointer:** shows a translucent unit where you can place one; a plain frame means you can't. Hovering a building shows who holds it. Hovering a domain tile shows its owner, size and garrison.
+- **Pointer:** shows a translucent unit where you can place one; a plain frame means you can't. Hovering a building shows who holds it and each side's force on it, e.g. "red 3, blue 2". Hovering a domain tile shows its owner, size and garrison.
 - **N:** start a new game with the next seed.
 - **2**, **3**, **4:** start a new game with that many seats; you play red and the AI plays the rest.
 - **H:** start a new hot-seat game with the next seed.

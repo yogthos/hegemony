@@ -576,3 +576,8 @@
     (is (not (get-in v [:units [10 9] :cold?])) "the mill keeps its group warm")
     (is (not-any? :cold? (vals (:units (view/project (assoc-in s [:turn :round] 6) :red))))
         "only in winter")))
+
+(deftest view-shows-building-forces
+  (let [s (scenario {:units {[4 5] :red [4 4] :red [6 5] :blue [15 15] :blue}
+                     :buildings {[5 5] :farm}})]
+    (is (= {:red 2 :blue 1} (get-in (view/project s :blue) [:buildings [5 5] :forces])))))

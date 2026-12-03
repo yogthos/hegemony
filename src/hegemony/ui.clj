@@ -98,6 +98,13 @@
            :else ""))
     "Hot-seat"))
 
+(defn- tally
+  "Each side's force on a building, strongest first: \"  ·  red 3, blue 2\"."
+  [forces]
+  (when (seq forces)
+    (str "  ·  " (str/join ", " (for [[p f] (sort-by (fn [[p f]] [(- f) (.indexOf board/seats p)]) forces)]
+                                   (str (name p) " " f))))))
+
 (defn- tile-info [view coord]
   (if (nil? coord)
     ""
@@ -113,7 +120,8 @@
                   (when (:ruin? castle) " (ruin)")))
            (when building
              (str "  -  " (building-label (:kind building))
-                  (if-let [o (:owner building)] (str " held by " (name o)) " (contested)")))
+                  (if-let [o (:owner building)] (str " held by " (name o)) " (contested)")
+                  (tally (:forces building))))
            (when unit (str "  -  " (name (:owner unit)) " unit"))
            (cond
              domain (str "  -  " (name (:owner domain)) " domain of " (:size domain)
@@ -142,6 +150,13 @@
   [[:hud {:key [k :button] :name name :visible? (not overlay?)}]
    [:hud {:key [k :label] :name label-name :visible? (not overlay?) :text text}]])
 
+(defn- tile-entries
+  "The hover label, on a panel while it has something to say."
+  [view ui]
+  (let [text (tile-info view (:hover ui))]
+    [[:hud {:key :tile-panel :name "TilePanel" :visible? (not (str/blank? text))}]
+     [:hud {:key :tile :name "HUDTile" :text text}]]))
+
 (defn- hud [view ui]
   (let [winner (:winner view)
         options (:options @state/app)
@@ -160,8 +175,8 @@
       [[:hud {:key :ai :name "HUDAI" :text (str (ai-label options (state/ai-stats)) "   ·   map " (:seed view))}]
        [:hud {:key :message :name "HUDMessage" :text (message view)}]
        [:hud {:key :help :name "HUDHelp"
-              :text "Click place   WASD / drag / two fingers scroll   Wheel zoom   C centre\nN new game   2 3 4 players   H hot-seat"}]
-       [:hud {:key :tile :name "HUDTile" :text (tile-info view (:hover ui))}]]
+              :text "Click place   WASD / drag / two fingers scroll   Wheel zoom   C centre\nN new game   2 3 4 players   H hot-seat"}]]
+      (tile-entries view ui)
       (button :end-turn "EndTurnButton" "HUDEndTurn" "End turn  (E)" overlay?)
       [[:hud {:key :overlay :name "GameOverOverlay" :visible? overlay?}]
        [:hud {:key :game-over :name "HUDGameOver" :text "Game over  -  press N for a new map"

@@ -28,7 +28,8 @@
                               (contains? cold c) (assoc :cold? true))]))
                   (:units state))
      :buildings (into {}
-                      (map (fn [[c bld]] [c (assoc bld :owner (get-in building-ctl [c :owner]))]))
+                      (map (fn [[c bld]] [c (assoc bld :owner (get-in building-ctl [c :owner])
+                                                  :forces (get-in building-ctl [c :forces] {}))]))
                       (:buildings state))
      ;; castles are landmarks: everyone knows where every seat started
      :castles (into {} (map (fn [[c p]] [c {:owner p :ruin? (contains? out p)}]))

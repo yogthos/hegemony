@@ -239,6 +239,7 @@
      "HUDAI" [:label [-10.75 -5.15 -10] 0.34 :hud-accent]
      "HUDMessage" [:label [0 -4.45 -10] 0.4 :hud-accent]
      "HUDHelp" [:label [-10.75 -5.75 -10] 0.3 :hud-text]
+     "TilePanel" [:panel [6.55 -3.72 -10.2] [8.6 0.62] :hud-panel]
      "HUDTile" [:label [10.6 -3.75 -10] 0.36 :hud-text]
      "EndTurnButton" [:panel [9.2 -5.38 -10] [3.4 0.8] :hud-panel]
      "HUDEndTurn" [:label [9.2 -5.45 -9.8] 0.38 :hud-text]
@@ -281,7 +282,7 @@
 (def ^:private hidden-at-start
   "Everything but red's banner and panel starts hidden; the UI shows the
   seats in play."
-  (into #{"GameOverOverlay" "HUDGameOver" "HUDWinner"}
+  (into #{"GameOverOverlay" "HUDGameOver" "HUDWinner" "TilePanel"}
         (for [t ["Green" "Blue" "Yellow"]
               n [(str "TurnBanner" t) (str t "Panel") (str t "ActiveBar")
                  (str "HUD" t "Title") (str "HUD" t "Buffs")]]
