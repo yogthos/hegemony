@@ -99,7 +99,7 @@
            action]))
       candidates))))
 
-(defn- playout [root root-state root-candidates ai-color params rng-state]
+(defn- playout [root root-state ai-color params rng-state]
   (loop [node root
          state root-state
          path [root]
@@ -107,12 +107,10 @@
     (if (:winner state)
       [path (policy/evaluate state ai-color) rng-state]
       (let [root? (identical? node root)
-            candidates (cond
-                         root? root-candidates
-                         (:candidates @node) (:candidates @node)
-                         :else (let [cs (candidates-at state false)]
-                                 (swap! node assoc :candidates cs)
-                                 cs))]
+            candidates (or (:candidates @node)
+                           (let [cs (candidates-at state false)]
+                             (swap! node assoc :candidates cs)
+                             cs))]
         (if (or (empty? candidates) (>= depth (:tree-depth params)))
           [path (policy/evaluate state ai-color) rng-state]
           (let [candidate (select-action node state ai-color params root? candidates)
@@ -120,7 +118,10 @@
                 child (get-in @node [:children action])
                 next-state (apply-action state action)]
             (if (= next-state state)
-              [path (policy/evaluate state ai-color) rng-state]
+              ;; the rules refused it (suicide, a held domain): never try it again
+              (do (swap! node update :candidates
+                         (fn [cs] (vec (remove #(= action (:action %)) cs))))
+                  (recur node state path depth))
               (if child
                 (recur child next-state (conj path child) (inc depth))
                 (let [child (new-node action (policy/evaluate next-state ai-color))
@@ -170,7 +171,8 @@
        :value 0.0
        :elapsed-ms 0.0
        :children []}
-      (let [root (new-node nil (policy/evaluate state ai-color))
+      (let [root (doto (new-node nil (policy/evaluate state ai-color))
+                   (swap! assoc :candidates (vec root-candidates)))
             stop? (:stop? options)
             max-iterations (:max-iterations options)
             max-time-ms (:max-time-ms params)]
@@ -180,15 +182,14 @@
                 time-stop? (and (>= iteration 2) (>= elapsed-ms max-time-ms))
                 iteration-stop? (and max-iterations (>= iteration max-iterations))]
             (if (or time-stop? iteration-stop? (stopped? stop?))
-              (let [chosen (choose-root-action root root-candidates)]
+              (let [chosen (choose-root-action root (:candidates @root))]
                 {:action (:action chosen)
                  :visits (:visits @root)
                  :value (if-let [node (:node chosen)] (node-value node) 0.0)
                  :elapsed-ms elapsed-ms
                  :children (child-statistics root)})
               (let [playout-seed (random/next-random rng-state)
-                    [path evaluation next-rng] (playout root state root-candidates
-                                                        ai-color params playout-seed)]
+                    [path evaluation next-rng] (playout root state ai-color params playout-seed)]
                 (doseq [node path]
                   (add-leaf-value! node evaluation))
                 (recur (inc iteration) next-rng)))))))))

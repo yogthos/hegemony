@@ -15,6 +15,20 @@
 
 (def ^:private kind-weight {:farm 9.0 :mine 6.0 :lumber-mill 6.0})
 
+(def ^:private safety-cache (atom nil))
+
+(defn safety
+  "shape/group-safety for every player, cached for the last position seen
+  (candidates and the value head ask about the same node)."
+  [state]
+  (let [key [(:units state) (:buildings state) (get-in state [:analysis :buildings])]
+        [k v] @safety-cache]
+    (if (and k (every? true? (map identical? k key)))
+      v
+      (let [v (shape/group-safety state (game/players state))]
+        (reset! safety-cache [key v])
+        v))))
+
 (defn- group-info
   "[{:owner :group :liberties}] for every group on the board."
   [state]
@@ -41,7 +55,8 @@
         pairs? (and (#{:mine :lumber-mill} kind)
                     (not (get-in state [:armed player])))]
     (cond
-      (= owner player) (if (= mine theirs) 0.0 (* 0.15 weight))
+      ;; a lead one rival unit could erase needs shoring up
+      (= owner player) (if (<= (- mine theirs) s) (* 0.9 weight) (* 0.15 weight))
       (> (+ mine s) theirs) (* (if pairs? 1.6 1.2) weight)
       :else (* 0.3 weight))))
 
@@ -86,6 +101,14 @@
                         {} groups)
         friendly (keep (fn [[c u]] (when (= player (:owner u)) c)) units)
         threatened (set (threatened-domains state player))
+        safe (safety state)
+        kill-at (shape/kill-tiles state player safe)
+        ;; tiles where a rival would enclose our groups: occupy them first
+        save-enclosed (reduce (fn [m {:keys [owner group kills]}]
+                                (if (= owner player)
+                                  (reduce #(update %1 %2 (fnil + 0) (count group)) m kills)
+                                  m))
+                              {} safe)
         own-castle (some (fn [[c p]] (when (= p player) c)) (:castles state))
         ;; only consider the neighbourhood of existing units and castles:
         ;; distant placements on a 20x20 board are almost never the best move
@@ -125,6 +148,8 @@
                      :else -20.0)]
         [coord (+ (* 30.0 (get capture-at coord 0))
                   (* 12.0 (get save-at coord 0))
+                  (* 25.0 (get kill-at coord 0))
+                  (* 14.0 (get save-enclosed coord 0))
                   (* 1.2 (get closers coord 0))
                   (if (contains? gaps coord) 3.0 0.0)
                   (if (contains? rival-gaps coord) 1.0 0.0)
@@ -136,6 +161,20 @@
                   (case nearest 1 1.0 2 3.0 3 2.0 0.0)
                   ;; early on, frame the land around the castle
                   (if (<= 2 home 5) 1.5 0.0))]))))
+
+(defn- without-traps
+  "Re-score the best `n` placements, charging for joining a group a rival
+  could then enclose (or one already hemmed in)."
+  [state player scored n]
+  (let [best (take n (sort-by (fn [[c sc]] [(- sc) c]) scored))
+        risk (shape/placement-safety state player (map first best))]
+    (map (fn [[c sc]]
+           (let [{:keys [size area kills]} (risk c)]
+             [c (- sc (cond
+                        (pos? kills) (+ 8.0 (* 4.0 size))
+                        area (* 6.0 (min 1.0 (/ (- 60 area) 30.0)))
+                        :else 0.0))]))
+         best)))
 
 (defn- framework-delta
   "How much a blocking piece at `coord` grows `player`'s nearly enclosed
@@ -170,8 +209,8 @@
                         (take n)
                         (map (fn [[c s]] {:action [kind c] :score s}))))
              places (when unit?
-                      (cond->> (placement-scores state player geometry)
-                        deep? (#(with-framework state player % 24))))
+                      (cond->> (without-traps state player (placement-scores state player geometry) 10)
+                        deep? (#(with-framework state player % 10))))
              all (sort-by (fn [c] [(- (:score c)) (:action c)])
                           (top :place 12 places))
              weights (map #(Math/exp (/ (:score %) 6.0)) all)
@@ -181,6 +220,20 @@
 
 (defn- liberty-total [groups player]
   (reduce + 0 (map #(count (:liberties %)) (filter #(= player (:owner %)) groups))))
+
+(defn group-risk
+  "{player units-at-risk}: a group the next rival move can enclose counts
+  whole (less when its owner moves first); a hemmed-in group counts in part."
+  [state]
+  (let [mover (get-in state [:turn :player])]
+    (reduce (fn [m {:keys [owner group area kills]}]
+              (let [w (cond
+                        (seq kills) (if (= owner mover) 0.4 1.0)
+                        area (* 0.5 (min 1.0 (/ (- 60 area) 30.0)))
+                        :else 0.0)]
+                (update m owner (fnil + 0.0) (* w (count group)))))
+            {}
+            (safety state))))
 
 (defn evaluate
   "Value of `state` for `ai-color`: each term is the AI's figure minus the
@@ -201,10 +254,12 @@
         armed (diff #(if (get-in state [:armed %]) 1.0 0.0))
         units (/ (diff #(game/unit-count state %)) 20.0)
         liberties (/ (diff #(liberty-total groups %)) 40.0)
+        safety (let [risk (group-risk state)] (diff #(- (get risk % 0.0))))
         score (max -1.0 (min 1.0 (+ (* 0.9 (/ points target))
                                     (* 0.35 (/ potential target))
                                     (* 0.10 income) (* 0.08 armed)
-                                    (* 0.06 units) (* 0.05 liberties))))]
+                                    (* 0.06 units) (* 0.05 liberties)
+                                    (* 0.06 safety))))]
     {:win-loss win-loss
      :score-mean score
      :score-mean-sq (* score score)

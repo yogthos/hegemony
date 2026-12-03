@@ -81,3 +81,81 @@
           d (first (get-in s [:analysis :domains]))]
       (is (= :place (first top)))
       (is (contains? (:tiles d) (second top)) "the best move reinforces the domain"))))
+
+;; --- enclosure: groups die when they can reach 30 tiles or fewer ----------
+
+(def ^:private pocket-wall
+  "Blue walls off the 5x5 corner, leaving one gap at [5 2]."
+  (merge (zipmap (concat (for [y (range 0 6) :when (not= y 2)] [5 y])
+                         (for [x (range 0 5)] [x 5]))
+                 (repeat :blue))
+         {[2 2] :red [2 3] :red [15 15] :red [12 18] :blue}))
+
+(deftest shape-finds-the-killing-tile
+  (let [s (scenario {:units pocket-wall :player :blue})]
+    (is (contains? (shape/kill-tiles s :blue) [5 2]) "blue seals the pocket")
+    (is (= 2 (get (shape/kill-tiles s :blue) [5 2])) "worth the two units inside")
+    (is (empty? (shape/kill-tiles s :red)) "red has nothing to kill")))
+
+(deftest policy-seals-a-pocket
+  (let [s (scenario {:units pocket-wall :player :blue})]
+    (is (= [:place [5 2]] (:action (first (policy/candidate-actions s)))))
+    (is (= [:place [5 2]] (:action (think s :blue))))))
+
+(deftest policy-escapes-a-pocket
+  (let [s (scenario {:units pocket-wall})
+        top (:action (first (policy/candidate-actions s)))]
+    (is (= [:place [5 2]] top) "red plugs the gap first")
+    (is (= [:place [5 2]] (:action (think s :red))))))
+
+(deftest value-fears-weak-groups
+  (let [free (scenario {:units {[2 2] :red [2 3] :red [12 18] :blue [13 18] :blue}})
+        pocketed (scenario {:units pocket-wall})]
+    (is (> (:score-mean (policy/evaluate free :red))
+           (:score-mean (policy/evaluate (assoc-in pocketed [:units] (:units pocketed)) :red))))
+    (is (< (:score-mean (policy/evaluate pocketed :red))
+           (:score-mean (policy/evaluate (update pocketed :units dissoc [3 5] [4 5]) :red)))
+        "a looser wall is less bad")))
+
+;; --- buildings: hold what you have ---------------------------------------
+
+(deftest policy-defends-a-narrow-lead
+  ;; red holds the farm 1-0; blue sits one step from tying it
+  (let [s (scenario {:units {[4 5] :red [6 6] :blue [15 15] :red [16 2] :blue}
+                     :buildings {[5 5] :farm}})
+        top3 (set (map :action (take 3 (policy/candidate-actions s))))]
+    (is (= :red (get-in s [:analysis :buildings [5 5] :owner])))
+    (is (some #{[:place [6 5]] [:place [5 6]] [:place [5 4]]} top3) (pr-str top3))))
+
+(deftest policy-stays-out-of-a-trap
+  ;; a farm inside blue's nearly closed pocket: grabbing it from inside dies
+  ;; to [5 2]; taking it from the gap itself is safe
+  (let [s (scenario {:units (merge (dissoc pocket-wall [2 2] [2 3]) {[9 9] :red [9 10] :red})
+                     :buildings {[4 2] :farm}})
+        inside #{[4 1] [4 3] [3 2]}
+        top (:action (first (policy/candidate-actions s)))]
+    (is (not (inside (second top))) (pr-str top))
+    (is (not (inside (second (:action (think s :red))))))))
+
+(deftest value-sees-a-group-one-move-from-death
+  (let [base (scenario {:units pocket-wall :player :blue})
+        ;; plugging the gap would not do: blue answers at [6 2] (26 tiles)
+        safe (scenario {:units (merge (dissoc pocket-wall [2 2] [2 3]) {[12 8] :red [12 9] :red})
+                        :player :blue})]
+    (is (contains? (shape/kill-tiles (scenario {:units (assoc pocket-wall [5 2] :red) :player :blue}) :blue)
+                   [6 2]))
+    (is (< (:score-mean (policy/evaluate base :red))
+           (- (:score-mean (policy/evaluate safe :red)) 0.05))
+        "blue to move can kill: that is a big minus for red")))
+
+(deftest search-skips-refused-moves
+  ;; [0 0] is suicide for red; even ranked first it must not be chosen
+  (let [s (scenario {:units {[1 0] :blue [0 1] :blue [1 1] :blue [10 10] :red}})
+        stub (fn [_ & _] [{:action [:place [0 0]] :prior 0.9 :score 50.0}
+                          {:action [:place [10 11]] :prior 0.1 :score 1.0}
+                          {:action [:end-turn] :prior 0.0 :score -100.0}])]
+    (is (= :suicide (:reason (game/place s [0 0]))))
+    (with-redefs [policy/candidate-actions stub]
+      (let [r (search/run s {:seed 3 :max-iterations 40})]
+        (is (= [:place [10 11]] (:action r)))
+        (is (< 1 (:visits r)))))))
