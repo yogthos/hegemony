@@ -15,6 +15,32 @@
 
 (def ^:private kind-weight {:farm 9.0 :mine 6.0 :lumber-mill 6.0})
 
+(defn- benefit
+  "What holding a `kind` is worth for a round of `season`, on kind-weight's
+  scale."
+  [state kind season]
+  (case (game/season-rules state)
+    :harvest (case kind
+               :farm (if (= :autumn season) 10.0 0.0)
+               :lumber-mill (if (= :winter season) 9.0 0.0)
+               :mine (if (#{:spring :summer} season) 8.0 0.0))
+    :stores (+ (kind-weight kind) (* 2.5 (get-in (game/season-yields state) [kind season] 0)))
+    :both (+ (benefit (assoc-in state [:config :seasons :rules] :harvest) kind season)
+             (* 2.5 (get-in (game/season-yields state) [kind season] 0)))
+    (kind-weight kind)))
+
+(def ^:private horizon 6)
+
+(defn season-weight
+  "A building's worth over the next few rounds, nearer ones counting more:
+  control takes a while to win, so the AI fights for farms before harvest."
+  [state kind]
+  (let [round (get-in state [:turn :round] 1)
+        ds (range horizon)
+        w (map #(Math/pow 0.8 %) ds)]
+    (/ (reduce + (map (fn [d wd] (* wd (benefit state kind (game/season-at state (+ round d))))) ds w))
+       (reduce + w))))
+
 (def ^:private safety-cache (atom nil))
 
 (defn safety
@@ -39,6 +65,28 @@
                    :liberties (placement/liberties (:board state) units supply? g)})
           (placement/all-groups units))))
 
+(defn- tie-key-fn
+  "Orders equally scored tiles the same way for every seat, so a mirrored
+  position gets mirrored choices: nearer the centre, then nearer the
+  mover's own units, then by the smallest tile of the rotation orbit."
+  [state]
+  (let [b (:board state)
+        player (get-in state [:turn :player])
+        own (or (seq (keep (fn [[c u]] (when (= player (:owner u)) c)) (:units state)))
+                (keep #(get-in b [:starts %]) [player]))
+        cx (/ (dec (:width b)) 2.0)
+        cy (/ (dec (:height b)) 2.0)]
+    (fn [[x y :as c]]
+      [(+ (Math/abs (- x cx)) (Math/abs (- y cy)))
+       (if (seq own) (reduce min (map #(board/manhattan c %) own)) 0)
+       (first (sort (board/rotations b c)))])))
+
+(defn- ranked
+  "`scored` [[tile score] ...] best first, ties broken by tie-key-fn."
+  [state scored]
+  (let [k (tie-key-fn state)]
+    (sort-by (fn [[c sc]] [(- sc) (k c)]) scored)))
+
 (defn- free? [state c]
   (not (or (contains? (:units state) c) (contains? (:buildings state) c)
            (contains? (:castles state) c))))
@@ -51,13 +99,15 @@
         mine (get forces player 0)
         theirs (reduce max 0 (vals (dissoc forces player)))
         s (game/strength state player)
-        weight (kind-weight kind)
+        weight (season-weight state kind)
         pairs? (and (#{:mine :lumber-mill} kind)
                     (not (get-in state [:armed player])))]
     (cond
       ;; a lead one rival unit could erase needs shoring up
       (= owner player) (if (<= (- mine theirs) s) (* 0.9 weight) (* 0.15 weight))
       (> (+ mine s) theirs) (* (if pairs? 1.6 1.2) weight)
+      ;; a tie takes a rival's building from them
+      (and owner (= (+ mine s) theirs)) (* 0.8 weight)
       :else (* 0.3 weight))))
 
 (defn- shape-of
@@ -121,7 +171,9 @@
                              :let [c [(+ ux dx) (+ uy dy)]]
                              :when (board/in-bounds? b c)]
                          c)
-                       (mapcat #(board/neighbors b %) rival-sites)))]
+                       (mapcat #(board/neighbors b %) rival-sites)
+                       ;; every building's free sides: control is the point
+                       (mapcat #(board/neighbors b %) (keys (:buildings state)))))]
     (for [coord nearby
           :when (free? state coord)
           :let [d (regions/domain-at analysis coord)]
@@ -166,7 +218,7 @@
   "Re-score the best `n` placements, charging for joining a group a rival
   could then enclose (or one already hemmed in)."
   [state player scored n]
-  (let [best (take n (sort-by (fn [[c sc]] [(- sc) c]) scored))
+  (let [best (take n (ranked state scored))
         risk (shape/placement-safety state player (map first best))]
     (map (fn [[c sc]]
            (let [{:keys [size area kills]} (risk c)]
@@ -189,7 +241,7 @@
   "Re-rank the best `n` scored placements by their framework gain."
   [state player scored n]
   (let [rivals (game/opponents state player)
-        best (take n (sort-by (fn [[c s]] [(- s) c]) scored))]
+        best (take n (ranked state scored))]
     (map (fn [[c s]] [c (+ s (* 0.8 (framework-delta state player rivals c)))]) best)))
 
 (defn candidate-actions
@@ -204,14 +256,14 @@
        (let [unit? (pos? (get-in state [:turn :placements-remaining] 0))
              geometry (shape-of state player)
              top (fn [kind n scored]
-                   (->> scored
-                        (sort-by (fn [[c s]] [(- s) c]))
+                   (->> (ranked state scored)
                         (take n)
                         (map (fn [[c s]] {:action [kind c] :score s}))))
              places (when unit?
                       (cond->> (without-traps state player (placement-scores state player geometry) 10)
                         deep? (#(with-framework state player % 10))))
-             all (sort-by (fn [c] [(- (:score c)) (:action c)])
+             tie (tie-key-fn state)
+             all (sort-by (fn [c] [(- (:score c)) (tie (second (:action c)))])
                           (top :place 12 places))
              weights (map #(Math/exp (/ (:score %) 6.0)) all)
              total (+ 0.01 (reduce + weights))]
@@ -255,11 +307,17 @@
         units (/ (diff #(game/unit-count state %)) 20.0)
         liberties (/ (diff #(liberty-total groups %)) 40.0)
         safety (let [risk (group-risk state)] (diff #(- (get risk % 0.0))))
+        holdings (let [held (frequencies (keep (fn [[c b]]
+                                                  (when-let [o (get-in state [:analysis :buildings c :owner])]
+                                                    [o (:kind b)]))
+                                                (:buildings state)))]
+                   (diff (fn [p] (reduce + 0.0 (keep (fn [[[o k] n]] (when (= o p) (* n (season-weight state k))))
+                                                     held)))))
         score (max -1.0 (min 1.0 (+ (* 0.9 (/ points target))
                                     (* 0.35 (/ potential target))
                                     (* 0.10 income) (* 0.08 armed)
                                     (* 0.06 units) (* 0.05 liberties)
-                                    (* 0.06 safety))))]
+                                    (* 0.06 safety) (* 0.004 holdings))))]
     {:win-loss win-loss
      :score-mean score
      :score-mean-sq (* score score)

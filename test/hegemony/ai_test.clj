@@ -159,3 +159,26 @@
       (let [r (search/run s {:seed 3 :max-iterations 40})]
         (is (= [:place [10 11]] (:action r)))
         (is (< 1 (:visits r)))))))
+
+(deftest policy-denies-a-rival-building
+  ;; blue holds the farm 1-0; one red unit beside it ties it: blue loses the farm
+  (let [s (scenario {:units {[5 4] :blue [9 9] :red [9 10] :red [16 16] :blue}
+                     :buildings {[5 5] :farm}})
+        scores (into {} (map (juxt :action :score)) (policy/candidate-actions s))
+        deny (apply max (keep #(scores [:place %]) [[4 5] [6 5] [5 6]]))
+        idle (scores [:place [9 11]])]
+    (is (= :blue (get-in s [:analysis :buildings [5 5] :owner])))
+    (is (some? deny) "denying moves are candidates")
+    (is (or (nil? idle) (> deny idle)) "denying the farm beats an idle extension")))
+
+(deftest ties-break-the-same-way-for-both-sides
+  ;; a position symmetric under a half turn with colours swapped: blue's
+  ;; choices must mirror red's
+  (let [units {[5 5] :red [5 6] :red [14 14] :blue [14 13] :blue}
+        buildings {[8 8] :farm [11 11] :farm [3 10] :mine [16 9] :mine}
+        rot (fn [[x y]] [(- 19 x) (- 19 y)])
+        red (scenario {:units units :buildings buildings})
+        blue (scenario {:units units :buildings buildings :player :blue})
+        moves (fn [s] (map (comp second :action) (butlast (policy/candidate-actions s))))]
+    (is (= (map rot (moves red)) (moves blue)))
+    (is (= (rot (second (:action (think red :red)))) (second (:action (think blue :blue)))))))

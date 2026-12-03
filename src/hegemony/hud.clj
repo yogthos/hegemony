@@ -23,7 +23,37 @@
               (contains? (ai-colors options) player) (str team " (AI) IS MOVING")
               :else (str team "'S TURN"))
      ;; units left to place this turn
-     :detail (str "Round " round "   ·   " (plural (or placements-remaining 0) "unit"))}))
+     :detail (str "Round " round "   ·   "
+                  (when-let [season (:season view)] (str (str/capitalize (name season)) "   ·   "))
+                  (plural (or placements-remaining 0) "unit"))}))
+
+(def ^:private next-season {:spring :summer :summer :autumn :autumn :winter :winter :spring})
+
+(def ^:private harvest-notes
+  {:spring "mines arm their holders" :summer "mines arm their holders"
+   :autumn "harvest, +1 unit per farm" :winter "lumber mills give +1 unit"})
+
+(def ^:private kind-names {:farm "farms" :mine "mines" :lumber-mill "lumber mills"})
+
+(defn- paying [yields season]
+  (for [k [:farm :mine :lumber-mill]
+        :let [n (get-in yields [k season] 0)] :when (pos? n)]
+    (str (kind-names k) " bank " n " a round")))
+
+(defn season-note
+  "What the season pays now, and how long it lasts."
+  [{:keys [season season-rules season-left yields]}]
+  (if (or (nil? season) (= :off season-rules))
+    ""
+    (let [parts (cond-> []
+                  (not= :stores season-rules) (conj (harvest-notes season))
+                  (not= :harvest season-rules) (into (paying yields season)))
+          later (if (and season-left (> season-left 1))
+                  (str season-left " rounds left")
+                  (str "next: " (name (next-season season))))]
+      (str (str/capitalize (name season)) ": "
+           (if (seq parts) (str/join ", " parts) "nothing to bank")
+           "   ·   " later))))
 
 (def ^:private kind-plural {:farm "farms" :mine "mines" :lumber-mill "lumber mills"})
 
@@ -31,7 +61,7 @@
   "Header and lines for one player's panel: points towards the target,
   buffs, monopolies and supplies. Building counts are only present for the
   viewer, so the armament hint shows on their own panel."
-  [player {:keys [armed? income points monopolies out? mines mills]}
+  [player {:keys [armed? income points monopolies out? mines mills stores]}
    {:keys [mode human-color target] :as options}]
   (let [who (cond (not= :ai mode) ""
                   (= player human-color) "  (you)"
@@ -39,10 +69,11 @@
                   :else "")
         buffs (cond-> []
                 armed? (conj "Armed: units count double")
-                (and income (> income 1)) (conj "Farm: +1 unit per turn")
+                (and income (> income 1)) (conj (str "Income: " income " units per turn"))
                 (seq monopolies) (conj (str "Monopoly: "
                                             (str/join ", " (map kind-plural (sort monopolies))))))
-        hint (when (and (not armed?) mines (pos? (+ mines mills)))
+        buffs (cond-> buffs (and stores (pos? stores)) (conj (str "Stores: " stores " points")))
+        hint (when (and (not armed?) mines (pos? (+ mines mills)) (not (:seasonal? options)))
                (str "Mine " (min mines 1) "/1  Mill " (min mills 1) "/1 for armament"))]
     {:title (str (str/upper-case (name player)) who (when out? "  -  out"))
      :lines (-> [(str (or points 0) " / " target " points")]

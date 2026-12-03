@@ -43,12 +43,19 @@
    :fairness {:radius 5 :contested 5}
    :open-region-limit 30
    ;; komi: extra placements on the first turn of every seat after the first
-   :second-player-bonus 1
+   :second-player-bonus 2
    ;; points to dominate, by player count (Domaine uses 50/40/30)
    :victory-points {2 120 3 96 4 72}
    ;; domain scoring: each tile is worth 1 (a forest 2); structures inside a
    ;; domain add to that, and a set of the same building kind is a monopoly
    :scoring {:forest 2 :building 3 :castle 5 :monopoly 5 :monopoly-size 2}
+   ;; seasons: `length` rounds each from spring. :harvest ties each building
+   ;; to its season (farms feed at harvest, mills give firewood in winter,
+   ;; mines arm in spring and summer); :stores banks `yields` points per
+   ;; building held through a round of its season; :both does both; :off
+   ;; is all-year buffs
+   :seasons {:rules :both :length 3
+             :yields {:farm {:autumn 2} :mine {:summer 1} :lumber-mill {:winter 1}}}
    :max-rounds 100})
 
 (defn victory-points [config n]

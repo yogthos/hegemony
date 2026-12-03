@@ -5,7 +5,8 @@
             [hegemony.rules.placement :as placement]
             [hegemony.rules.view :as view]))
 
-(def config board/default-config)
+;; the core rules are tested with all-year buffs; season tests opt in
+(def config (assoc-in board/default-config [:seasons :rules] :off))
 
 (defn- all-coords [b]
   (for [y (range (:height b)) x (range (:width b))] [x y]))
@@ -311,7 +312,8 @@
     (is (= [:red :green :blue :yellow] (:players s)))
     (is (= 4 (count (:castles s))))
     (is (= [:red :green :blue :yellow :red] (map :player seen)))
-    (is (= [1 2 2 2 1] (map :placements-remaining seen)) "komi for every later seat")
+    (let [k (inc (:second-player-bonus config))]
+      (is (= [1 k k k 1] (map :placements-remaining seen)) "komi for every later seat"))
     (is (= [1 1 1 1 2] (map :round seen)))))
 
 (deftest seats-without-units-drop-out-at-round-end
@@ -450,3 +452,63 @@
     (let [s (scenario {:units {[1 1] :red [8 1] :red [15 15] :blue}
                        :buildings {[0 1] :mine [9 1] :lumber-mill}})]
       (is (true? (get-in s [:armed :red]))))))
+
+;; --- seasons -----------------------------------------------------------------
+
+(defn- seasonal [rules opts]
+  (let [s (scenario opts)]
+    (game/settle (assoc-in s [:config :seasons] (merge (get-in s [:config :seasons]) {:rules rules :length 2})))))
+
+(deftest seasons-turn-every-two-rounds
+  (let [s (scenario {:units {[0 0] :red [19 19] :blue}})
+        at #(game/season (assoc-in (assoc-in s [:config :seasons :length] 2) [:turn :round] %))]
+    (is (= [:spring :spring :summer :summer :autumn :autumn :winter :winter :spring]
+           (map at (range 1 10))))))
+
+(deftest harvest-season-rules
+  ;; red holds a farm, a mine and a mill outright
+  (let [opts {:units {[4 5] :red [8 9] :red [12 13] :red [19 19] :blue}
+              :buildings {[5 5] :farm [9 9] :mine [13 13] :lumber-mill}}
+        at (fn [round] (seasonal :harvest (assoc opts :round round)))]
+    (testing "farms feed only at the autumn harvest"
+      (is (= 1 (game/income (at 1) :red)))
+      (is (= 1 (game/income (at 3) :red)))
+      (is (= 2 (game/income (at 5) :red))))
+    (testing "two farms bring in two at harvest"
+      (let [s (seasonal :harvest (-> opts (assoc :round 5)
+                                     (update :units assoc [16 17] :red)
+                                     (update :buildings assoc [16 16] :farm)))]
+        (is (= 3 (game/income s :red)))))
+    (testing "a mill gives firewood in winter"
+      (is (= 2 (game/income (at 7) :red))))
+    (testing "a mine arms its holder in spring and summer"
+      (is (true? (get-in (at 1) [:armed :red])))
+      (is (true? (get-in (at 3) [:armed :red])))
+      (is (false? (get-in (at 5) [:armed :red])))
+      (is (false? (get-in (at 7) [:armed :red]))))))
+
+(deftest stores-bank-points-in-season
+  (let [s (seasonal :stores {:units {[4 5] :red [8 9] :red [19 19] :blue}
+                             :buildings {[5 5] :farm [9 9] :mine}
+                             :round 5 :player :blue})
+        s' (game/end-turn s)]
+    (is (= 6 (get-in (game/end-turn s) [:turn :round])))
+    (is (= {:red (get-in config [:seasons :yields :farm :autumn])} (select-keys (:stores s') [:red]))
+        "the farm's autumn yield")
+    (is (= (+ (get-in config [:seasons :yields :farm :autumn]) (game/score s :red)) (game/score s' :red))
+        "stores count towards victory")
+    (testing "nothing out of season"
+      (is (zero? (get-in (game/end-turn (seasonal :stores {:units {[4 5] :red [19 19] :blue}
+                                                           :buildings {[5 5] :farm}
+                                                           :round 1 :player :blue}))
+                         [:stores :red] 0))))))
+
+(deftest seasons-can-be-off
+  (let [s (seasonal :off {:units {[4 5] :red [19 19] :blue} :buildings {[5 5] :farm} :round 1})]
+    (is (= 2 (game/income s :red)) "a farm feeds all year")))
+
+(deftest season-changes-rearm-at-the-turn
+  (let [s (seasonal :harvest {:units {[8 9] :red [19 19] :blue} :buildings {[9 9] :mine}
+                              :round 4 :player :blue})]
+    (is (true? (get-in s [:armed :red])))
+    (is (false? (get-in (game/end-turn s) [:armed :red])) "summer ends: the forge goes cold")))

@@ -33,11 +33,61 @@
 (defn unit-count [state player]
   (count (filter #(= player (:owner (val %))) (:units state))))
 
+(def season-order [:spring :summer :autumn :winter])
+
+(defn- season-config [state]
+  (merge (:seasons board/default-config) (get-in state [:config :seasons])))
+
+(defn season-rules [state] (:rules (season-config state)))
+
+(defn season-at
+  "The season of `round`."
+  [state round]
+  (nth season-order (mod (quot (dec round) (max 1 (:length (season-config state)))) 4)))
+
+(defn season [state] (season-at state (get-in state [:turn :round] 1)))
+
+(defn season-left
+  "Rounds of the current season still to play, this one included."
+  [state]
+  (let [len (max 1 (:length (season-config state)))
+        round (get-in state [:turn :round] 1)]
+    (- len (mod (dec round) len))))
+
+(defn season-yields [state] (:yields (season-config state)))
+
 (defn income
-  "Placements at the start of a turn: one, plus one while holding any farm
-  (farms do not stack, like the mine-and-mill armament)."
+  "Placements at the start of a turn. With :harvest seasons: one, plus one
+  per farm (up to two) at the autumn harvest, plus one in winter for
+  holding a lumber mill. Otherwise one, plus one while holding any farm."
   [state player]
-  (if (pos? (controlled-buildings state player :farm)) 2 1))
+  (let [held #(pos? (controlled-buildings state player %))]
+    (if (#{:harvest :both} (season-rules state))
+      (case (season state)
+        :autumn (+ 1 (min 2 (controlled-buildings state player :farm)))
+        :winter (if (held :lumber-mill) 2 1)
+        1)
+      (if (held :farm) 2 1))))
+
+(defn stores
+  "Points `player` has banked from buildings held in their season."
+  [state player]
+  (get-in state [:stores player] 0))
+
+(defn- bank-yields
+  "At the end of a round under :stores, each building's holder banks its
+  yield for the season just played."
+  [state]
+  (if (#{:stores :both} (season-rules state))
+    (let [yields (:yields (season-config state))
+          now (season state)]
+      (reduce (fn [st [coord {:keys [kind]}]]
+                (let [owner (get-in st [:analysis :buildings coord :owner])
+                      pts (get-in yields [kind now] 0)]
+                  (if (and owner (pos? pts)) (update-in st [:stores owner] (fnil + 0) pts) st)))
+              state
+              (:buildings state)))
+    state))
 
 (defn score
   "Points for `player`: every tile scoring for them (forests worth more),
@@ -54,7 +104,8 @@
         kinds (keep #(get-in state [:buildings % :kind]) structures)
         castles (count (filter #(contains? (:castles state) %) structures))
         sets (count (filter #(>= % monopoly-size) (vals (frequencies kinds))))]
-    (+ land (* building (count kinds)) (* castle castles) (* monopoly sets))))
+    (+ land (* building (count kinds)) (* castle castles) (* monopoly sets)
+       (stores state player))))
 
 (defn monopolies
   "Building kinds `player` holds a monopoly of."
@@ -68,10 +119,17 @@
 (defn victory-points [state]
   (board/victory-points (:config state) (count (players state))))
 
-(defn- armed-from [state]
-  (into {} (map (fn [p] [p (and (pos? (controlled-buildings state p :mine))
-                                (pos? (controlled-buildings state p :lumber-mill)))]))
-        (players state)))
+(defn- armed-from
+  "With :harvest seasons a mine arms its holder in spring and summer;
+  otherwise holding a mine and a lumber mill arms all year."
+  [state]
+  (let [harvest? (#{:harvest :both} (season-rules state))
+        forge? (#{:spring :summer} (season state))]
+    (into {} (map (fn [p] [p (if harvest?
+                               (boolean (and forge? (pos? (controlled-buildings state p :mine))))
+                               (and (pos? (controlled-buildings state p :mine))
+                                    (pos? (controlled-buildings state p :lumber-mill))))]))
+          (players state))))
 
 (defn- analyze [state units buildings]
   (regions/analyze (:board state) units buildings (:castles state {})
@@ -181,7 +239,7 @@
           order (turn-order state)
           completing-round? (= player (peek order))
           state' (cond-> (update state :history conj [:end-turn player])
-                   completing-round? eliminate)
+                   completing-round? (-> bank-yields eliminate))
           result (when completing-round? (round-result state'))]
       (if result
         (assoc state' :winner (first result) :victory (second result))
@@ -196,10 +254,13 @@
               ;; its first turn
               bonus (if (and (= 1 round') (not= next-player (first order')))
                       (get-in state [:config :second-player-bonus] 0)
-                      0)]
-          (assoc state' :turn {:player next-player
-                               :round round'
-                               :placements-remaining (+ bonus (income state' next-player))}))))))
+                      0)
+              ;; a new round may bring a new season: re-derive armament first
+              state'' (cond-> (assoc-in state' [:turn :round] round')
+                        completing-round? recompute)]
+          (assoc state'' :turn {:player next-player
+                                :round round'
+                                :placements-remaining (+ bonus (income state'' next-player))}))))))
 
 (defn- finish-placement
   "Use up one placement; the turn ends with the last."

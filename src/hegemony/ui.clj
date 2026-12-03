@@ -124,7 +124,8 @@
   (let [seated? (contains? (set (:seats view)) player)
         {:keys [title lines]} (when seated?
                                 (hud-text/player-panel player (get-in view [:players player])
-                                                       (assoc options :target (:victory-points view))))
+                                                       (assoc options :target (:victory-points view)
+                                                                      :seasonal? (contains? #{:harvest :both} (:season-rules view)))))
         tag (str/capitalize (name player))
         active? (= player (get-in view [:turn :player]))]
     [[:hud {:key [player :panel] :name (str tag "Panel") :visible? seated?}]
@@ -149,7 +150,9 @@
        [:hud {:key :turn-detail :name "HUDTurnDetail" :text (:detail banner)}]
        [:hud {:key :territory :name "HUDTerritory"
               :text (str (get-in view [:players me :points] 0) " points   ·   "
-                         (:victory-points view) " to dominate")}]]
+                         (:victory-points view) " to dominate")}]
+       [:hud {:key :season-panel :name "SeasonPanel" :visible? (not= :off (:season-rules view))}]
+       [:hud {:key :season :name "HUDSeason" :text (hud-text/season-note view)}]]
       (mapcat #(player-entries view options %) [:red :green :blue :yellow])
       [[:hud {:key :ai :name "HUDAI" :text (str (ai-label options (state/ai-stats)) "   ·   map " (:seed view))}]
        [:hud {:key :message :name "HUDMessage" :text (message view)}]

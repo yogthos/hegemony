@@ -8,6 +8,7 @@
   (:require [clojure.string :as str]
             [hegemony.hud :as hud]
             [hegemony.upbge.models :as models]
+            [hegemony.scenery :as scenery]
             [upbge-jolt.bge :as bge]
             [upbge-jolt.bpy :as bpy]
             [upbge-jolt.bridge :as b]
@@ -227,6 +228,9 @@
     {"HUDTurn" [:label [0 5.62 -10] 0.6 :hud-text]
      "HUDTurnDetail" [:label [0 5.0 -10] 0.4 :hud-text]
      "HUDTerritory" [:label [0 4.52 -10] 0.36 :hud-text]
+     ;; what the season pays, under the banner
+     "SeasonPanel" [:panel [0 3.62 -10.2] [10.6 0.66] :hud-panel]
+     "HUDSeason" [:label [0 3.5 -10] 0.34 :hud-text]
      ;; bottom row: status text on the left, action buttons on the right
      "BottomPanel" [:panel [-7.2 -5.45 -10.2] [7.6 1.35] :hud-panel]
      "HUDAI" [:label [-10.75 -5.15 -10] 0.34 :hud-accent]
@@ -300,6 +304,8 @@
         root (ensure-hud-root! camera)
         f (font)]
     (doseq [n retired-hud] (remove-object! n))
+    ;; scenery from before the seasonal tilesets
+    (doseq [n (scenery/base-names)] (remove-object! n))
     (doseq [[name [kind location size mat]] hud-layout]
       (remove-object! name)
       (let [obj (if (= kind :label)

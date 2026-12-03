@@ -29,7 +29,7 @@
                                     :monopolies #{:farm} :farms 1 :mines 1 :mills 2}
                               (assoc ai-options :target 120))]
       (is (= "RED  (you)" (:title p)))
-      (is (= ["54 / 120 points" "Armed: units count double" "Farm: +1 unit per turn"
+      (is (= ["54 / 120 points" "Armed: units count double" "Income: 2 units per turn"
               "Monopoly: farms"]
              (:lines p)))))
   (testing "no buffs"
@@ -75,3 +75,30 @@
       (is (= lo (reduce hud/pinch-ortho hud/default-ortho (repeat 500 1.0))))
       (is (= hi (reduce hud/pinch-ortho hud/default-ortho (repeat 500 -1.0))))
       (is (= lo (hud/wheel-ortho lo -1))))))
+
+(deftest season-shows-in-the-banner
+  (is (= "Round 3   ·   Summer   ·   2 units"
+         (:detail (hud/turn-banner {:season :summer :turn {:player :red :round 3 :placements-remaining 2}}
+                                   ai-options)))))
+
+(deftest season-note-says-what-pays-now-and-next
+  (is (= "Summer: mines arm their holders   ·   next: autumn"
+         (hud/season-note {:season :summer :season-rules :harvest :season-left 1})))
+  (is (= "Autumn: harvest, +1 unit per farm   ·   2 rounds left"
+         (hud/season-note {:season :autumn :season-rules :harvest :season-left 2})))
+  (is (= "Winter: lumber mills bank 2 a round   ·   next: spring"
+         (hud/season-note {:season :winter :season-rules :stores :season-left 1
+                           :yields {:farm {:autumn 3} :lumber-mill {:winter 2}}})))
+  (is (= "Spring: nothing to bank   ·   3 rounds left"
+         (hud/season-note {:season :spring :season-rules :stores :season-left 3 :yields {}})))
+  (is (= "" (hud/season-note {:season :winter :season-rules :off}))))
+
+(deftest panels-show-income-and-stores
+  (is (= ["4 / 120 points" "Income: 3 units per turn" "Stores: 6 points"]
+         (:lines (hud/player-panel :red {:income 3 :points 4 :stores 6}
+                                   {:mode :hotseat :target 120})))))
+
+(deftest season-note-for-both
+  (is (= "Autumn: harvest, +1 unit per farm, farms bank 2 a round   ·   3 rounds left"
+         (hud/season-note {:season :autumn :season-rules :both :season-left 3
+                           :yields {:farm {:autumn 2}}}))))

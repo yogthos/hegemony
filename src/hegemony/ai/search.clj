@@ -95,8 +95,9 @@
               utility (if visited?
                         (node-value child)
                         (fpu-value parent-utility reduction policy-mass-visited perspective))]
-          [(- (explore-selection-value scaling (:prior candidate) weight utility perspective))
-           action]))
+          ;; a stable sort keeps the policy's order between equals, which is
+          ;; the same for every seat (unlike ordering by tile)
+          (- (explore-selection-value scaling (:prior candidate) weight utility perspective))))
       candidates))))
 
 (defn- playout [root root-state ai-color params rng-state]
@@ -132,13 +133,14 @@
 
 (defn choose-root-action [root candidates]
   (let [legal-actions (set (map :action candidates))
+        order (zipmap (map :action candidates) (range))
         children (vals (:children @root))
         eligible (filter #(and (contains? legal-actions (:action @%))
                                (pos? (visits %)))
                          children)]
     (if (seq eligible)
       (let [child (first (sort-by (fn [child]
-                                    [(- (visits child)) (- (node-value child)) (:action @child)])
+                                    [(- (visits child)) (- (node-value child)) (order (:action @child))])
                                   eligible))]
         {:action (:action @child) :node child})
       (first (sort-by :prior > candidates)))))

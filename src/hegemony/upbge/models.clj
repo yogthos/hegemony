@@ -326,8 +326,30 @@
         [(translate (rock 0.12 0.1 7 :rock) [0.05 -0.05 0.36])
          (translate (rock 0.08 0.08 11 :rock-light) [-0.1 0.08 0.36])]))))
 
-(defn prefabs
-  "prefab-name → part."
+(def seasonal-mats
+  "Per season, the materials that take another colour. Shapes stay the same."
+  {:spring {:leaf-light :blossom}
+   :summer {:meadow :meadow-summer :meadow-light :meadow-summer-light :meadow-deep :meadow-summer-deep
+            :flower-blue :flower :flower-pink :flower :grass-tuft :tuft-summer}
+   :autumn {:meadow :meadow-autumn :meadow-light :meadow-autumn-light :meadow-deep :meadow-autumn-deep
+            :forest-floor :floor-autumn :forest-floor-light :floor-autumn-light
+            :wheat-soil :wheat :grass-tuft :tuft-autumn
+            :flower :leaf-orange :flower-blue :leaf-red :flower-pink :leaf-orange
+            :leaf-light :leaf-orange :leaf :leaf-rust}
+   :winter {:meadow :snow :meadow-light :snow-warm :meadow-deep :snow-blue
+            :forest-floor :snow-blue :forest-floor-light :snow
+            :wheat-soil :snow-warm :stone :snow-blue
+            :grass-tuft :snow :flower :snow :flower-blue :snow :flower-pink :snow
+            :leaf-light :bare-crown :leaf :snow}})
+
+(defn in-season
+  "`part` recoloured for `season`."
+  [part season]
+  (let [m (seasonal-mats season)]
+    (update part :mats (fn [mats] (mapv #(get m % %) mats)))))
+
+(defn- scenery
+  "Scenery prefabs before the season suffix."
   []
   (merge
     {"P-tile-plain-0" (tile :meadow :dirt)
@@ -337,15 +359,23 @@
      "P-tile-woods-1" (tile :forest-floor-light :dirt)
      "P-tile-field" (tile :wheat-soil :dirt)
      "P-tile-forest" (tile :forest-floor :dirt)
-     "P-tile-mountain" (tile :stone :cliff)
+     "P-tile-mountain" (tile :stone :cliff)}
+    (into {} (for [i (range 5)] [(str "P-deco-plain-" i) (meadow-deco i)]))
+    (into {} (for [i (range 4)] [(str "P-deco-woods-" i) (woods-deco i)]))))
+
+(defn prefabs
+  "prefab-name → part."
+  []
+  (merge
+    (into {} (for [[n part] (scenery) season [:spring :summer :autumn :winter]]
+               [(str n "-" (name season)) (in-season part season)]))
+    {
      "P-farm" (farm)
      "P-mine" (mine)
      "P-lumber-mill" (lumber-mill)
      "P-castle-ruin" (castle nil)
      "P-banner-none" (banner :cream)
      "P-cursor" (cursor :cursor)}
-    (into {} (for [i (range 5)] [(str "P-deco-plain-" i) (meadow-deco i)]))
-    (into {} (for [i (range 4)] [(str "P-deco-woods-" i) (woods-deco i)]))
     (into {}
           (for [t teams
                 :let [n (name t)
@@ -370,6 +400,14 @@
   
    :grass-tuft [0.70 0.82 0.30] :flower [0.98 0.85 0.30] :flower-blue [0.55 0.70 1.0]
    :flower-pink [0.98 0.55 0.70] :leaf-light [0.36 0.66 0.26]
+   ;; seasons
+   :blossom [0.98 0.62 0.78]
+   :meadow-summer [0.40 0.70 0.16] :meadow-summer-light [0.48 0.74 0.18] :meadow-summer-deep [0.34 0.64 0.15]
+   :tuft-summer [0.62 0.76 0.22]
+   :meadow-autumn [0.70 0.66 0.24] :meadow-autumn-light [0.78 0.68 0.28] :meadow-autumn-deep [0.62 0.58 0.22]
+   :floor-autumn [0.52 0.36 0.16] :floor-autumn-light [0.60 0.42 0.18] :tuft-autumn [0.86 0.66 0.26]
+   :leaf-orange [0.95 0.52 0.12] :leaf-red [0.84 0.24 0.12] :leaf-rust [0.70 0.34 0.12]
+   :snow-warm [0.97 0.95 0.92] :snow-blue [0.84 0.90 0.98] :bare-crown [0.52 0.44 0.40]
    :trunk [0.42 0.26 0.14] :leaf [0.20 0.55 0.30] :leaf-dark [0.11 0.38 0.25]
    :rock [0.46 0.44 0.54] :rock-light [0.60 0.58 0.66] :snow [0.96 0.97 1.0]
    :red-cloth [0.88 0.26 0.14] :red-dark [0.45 0.10 0.08]

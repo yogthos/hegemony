@@ -15,6 +15,10 @@
      :seats (game/players state)
      :terrain (:terrain b)
      :woods (:woods b #{})
+     :season (game/season state)
+     :season-rules (game/season-rules state)
+     :season-left (game/season-left state)
+     :yields (game/season-yields state)
      :units (into {}
                   (map (fn [[c u]]
                          [c (assoc u :armed? (boolean (get-in state [:armed (:owner u)])))]))
@@ -41,6 +45,7 @@
                                        :income (game/income state p)
                                        :points (game/score state p)
                                        :monopolies (game/monopolies state p)
+                                       :stores (game/stores state p)
                                        :out? (contains? out p)}
                                 (= p player)
                                 (assoc :farms (game/controlled-buildings state p :farm)
