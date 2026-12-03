@@ -9,10 +9,11 @@ LIB="$PROJECT/native/libhegemony.dylib"
 # the UPBGE tree the upbge task builds (jolt upbge)
 BIN="${UPBGE_JOLT_UPBGE:-$PROJECT/native/upbge}/build_darwin/bin"
 PLAYER="$BIN/Blenderplayer.app/Contents/MacOS/Blenderplayer"
+BLENDER="$BIN/Blender.app/Contents/MacOS/Blender"
 RES="$BIN/Blender.app/Contents/Resources"
 
 [ "$(uname -s)" = Darwin ] || { echo "Hegemony packaging currently supports macOS only" >&2; exit 1; }
-for f in "$BLEND" "$PLAYER" "$LIB" "$RES/lib"; do
+for f in "$BLEND" "$PLAYER" "$BLENDER" "$LIB" "$RES/lib"; do
   [ -e "$f" ] || { echo "missing: $f" >&2; exit 1; }
 done
 
@@ -29,12 +30,25 @@ cp "$LIB" "$APP/Contents/Resources/libjolt_upbge.dylib"
 cp "$BLEND" "$APP/Contents/Resources/game.blend"
 [ -f "$RES/upbge_icon.icns" ] && cp "$RES/upbge_icon.icns" "$APP/Contents/Resources/game.icns"
 
+# The player lays out the window before it initializes the interface, and it
+# reads the style it needs for that out of the user preferences. On a machine
+# that has never run Blender there are none, the built-in defaults carry no
+# styles, and the player segfaults on startup. So ship factory preferences in
+# the bundle and point the player at them, which also keeps the game clear of
+# whatever preferences the player does have.
+CONFIG="$APP/Contents/Resources/config"
+mkdir -p "$CONFIG"
+BLENDER_USER_CONFIG="$CONFIG" "$BLENDER" -b --factory-startup \
+  --python-expr 'import bpy; bpy.ops.wm.save_userpref()' >/dev/null
+[ -f "$CONFIG/userpref.blend" ] || { echo "failed to write $CONFIG/userpref.blend" >&2; exit 1; }
+
 cat > "$APP/Contents/MacOS/game" <<'EOF'
 #!/bin/bash
 DIR="$(cd "$(dirname "$0")" && pwd)"
 export PYTHONDONTWRITEBYTECODE=1
 export PYTHONNOUSERSITE=1
-exec "$DIR/Blenderplayer" -w 1280 720 80 60 --python-use-system-env "$@" "$DIR/../Resources/game.blend"
+export BLENDER_USER_CONFIG="$DIR/../Resources/config"
+exec "$DIR/Blenderplayer" -w 1280 720 80 60 "$@" "$DIR/../Resources/game.blend"
 EOF
 chmod +x "$APP/Contents/MacOS/game"
 
@@ -57,7 +71,7 @@ cat > "$APP/Contents/Info.plist" <<EOF
 EOF
 
 codesign --force --deep --sign - "$APP" >/dev/null 2>&1 || echo "warning: codesign failed" >&2
-chmod -R a-w "$APP/Contents/Resources/5.4"
+chmod -R a-w "$APP/Contents/Resources/$VERSION_DIR"
 (cd "$OUT" && rm -f "$NAME.zip" && ditto -c -k --keepParent "$NAME.app" "$NAME.zip")
 echo "app: $APP"
 echo "zip: $OUT/$NAME.zip ($(du -sh "$OUT/$NAME.zip" | cut -f1))"
