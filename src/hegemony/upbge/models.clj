@@ -291,6 +291,15 @@
      :faces [[0 1 5 4] [1 2 6 5] [2 3 7 6] [3 0 4 7]]
      :mats (vec (repeat 4 mat))}))
 
+(defn frost
+  "Marks a unit winter will take: an icy ring on the ground and an ice
+  crystal over its head."
+  []
+  (merge-parts
+    (lathe [[0.44 0.02] [0.3 0.02]] 16 {:band-mats [:frost]})
+    (translate (lathe [[0.0 0.0] [0.13 0.17] [0.0 0.4]] 4 {:band-mats [:frost :frost]})
+               [0 0 1.0])))
+
 (defn cursor [mat]
   (let [o 0.54 i 0.42 z 0.03
         verts [[(- o) (- o) z] [o (- o) z] [o o z] [(- o) o z]
@@ -376,7 +385,8 @@
      "P-lumber-mill" (lumber-mill)
      "P-castle-ruin" (castle nil)
      "P-banner-none" (banner :cream)
-     "P-cursor" (cursor :cursor)}
+     "P-cursor" (cursor :cursor)
+     "P-frost" (frost)}
     (into {}
           (for [t teams
                 :let [n (name t)
@@ -422,7 +432,7 @@
    :roof-green [0.26 0.48 0.36] :cream [0.96 0.93 0.84]
    :red-claim [0.95 0.35 0.20] :blue-claim [0.25 0.55 1.0]
    :green-claim [0.30 0.90 0.35] :yellow-claim [1.0 0.82 0.20]
-   :cursor [1.0 0.88 0.35]
+   :cursor [1.0 0.88 0.35] :frost [0.1 0.45 1.0]
    :water [0.02 0.26 0.40] :island [0.40 0.27 0.18]
    :hud-text [1.6 1.55 1.45] :hud-panel [0.05 0.06 0.13] :hud-accent [1.0 0.80 0.30]
    :ghost-red [1.0 0.45 0.32] :ghost-blue [0.42 0.66 1.0]

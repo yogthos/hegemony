@@ -21,7 +21,7 @@
 
 ;; --- materials ---------------------------------------------------------------
 
-(def ^:private emissive #{:hud-text :hud-panel :hud-accent :overlay :cursor
+(def ^:private emissive #{:hud-text :hud-panel :hud-accent :overlay :cursor :frost
                           :red-claim :blue-claim :green-claim :yellow-claim
                           :hud-red-panel :hud-blue-panel :hud-green-panel :hud-yellow-panel
                           :red-text :blue-text :green-text :yellow-text :hud-dim})

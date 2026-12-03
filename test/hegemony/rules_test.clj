@@ -559,3 +559,12 @@
     (is (true? (:winter-supply? v)))
     (is (= 1 (get-in v [:players :red :cold])))
     (is (= 1 (get-in v [:players :blue :cold])))))
+
+(deftest view-marks-units-in-danger
+  (let [s (wintry (assoc winter-board :round 8))
+        v (view/project s :red)]
+    (is (true? (get-in v [:units [5 5] :cold?])) "the lone farm holder")
+    (is (true? (get-in v [:units [2 17] :cold?])) "rival units too")
+    (is (not (get-in v [:units [10 9] :cold?])) "the mill keeps its group warm")
+    (is (not-any? :cold? (vals (:units (view/project (assoc-in s [:turn :round] 6) :red))))
+        "only in winter")))

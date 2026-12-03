@@ -45,6 +45,9 @@
                      :rotation [0 0 (+ (get facing (:owner unit) 0)
                                        (* 0.6 (- (hash01 coord 4) 0.5)))]}])
 
+      (and terrain (:cold? unit))
+      (conj [:piece {:key [:frost coord] :prefab "P-frost" :location [x y 0]}])
+
       (and terrain building)
       (conj [:piece {:key [:building coord] :prefab (str "P-" (name (:kind building)))
                      :location [x y 0] :rotation [0 0 -0.6]}]

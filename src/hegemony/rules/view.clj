@@ -6,7 +6,9 @@
 (defn project [state player]
   (let [b (:board state)
         building-ctl (get-in state [:analysis :buildings])
-        out (or (:out state) #{})]
+        out (or (:out state) #{})
+        ;; units winter would take: shown through the winter
+        cold (if (= :winter (game/season state)) (game/cold-units state) #{})]
     {:player player
      :width (:width b)
      :height (:height b)
@@ -22,7 +24,8 @@
      :winter-supply? (boolean (game/rounds-to-thaw state))
      :units (into {}
                   (map (fn [[c u]]
-                         [c (assoc u :armed? (boolean (get-in state [:armed (:owner u)])))]))
+                         [c (cond-> (assoc u :armed? (boolean (get-in state [:armed (:owner u)])))
+                              (contains? cold c) (assoc :cold? true))]))
                   (:units state))
      :buildings (into {}
                       (map (fn [[c bld]] [c (assoc bld :owner (get-in building-ctl [c :owner]))]))
@@ -47,10 +50,7 @@
                                        :points (game/score state p)
                                        :monopolies (game/monopolies state p)
                                        :stores (game/stores state p)
-                                       :cold (if (= :winter (game/season state))
-                                               (count (filter #(= p (get-in state [:units % :owner]))
-                                                              (game/cold-units state)))
-                                               0)
+                                       :cold (count (filter #(= p (get-in state [:units % :owner])) cold))
                                        :out? (contains? out p)}
                                 (= p player)
                                 (assoc :farms (game/controlled-buildings state p :farm)
