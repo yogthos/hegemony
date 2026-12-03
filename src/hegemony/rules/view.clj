@@ -14,6 +14,7 @@
      :starts (:starts b)
      :seats (game/players state)
      :terrain (:terrain b)
+     :woods (:woods b #{})
      :units (into {}
                   (map (fn [[c u]]
                          [c (assoc u :armed? (boolean (get-in state [:armed (:owner u)])))]))

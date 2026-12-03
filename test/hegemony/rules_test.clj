@@ -41,6 +41,27 @@
   (is (not= (:terrain (board/generate-board config 42))
             (:terrain (board/generate-board config 43)))))
 
+(defn- building-for-site? [terrain c] (some? (board/building-for (terrain c))))
+
+(deftest woods-are-scenery
+  (doseq [seed (range 1 13)]
+    (let [b (board/generate-board config seed)
+          terrain (:terrain b)
+          woods (:woods b)
+          castles (set (vals (:starts b)))]
+      (is (= woods (:woods (board/generate-board config seed))) "the same seed, the same woods")
+      (is (<= 30 (count woods) 80) (str "a fair amount of woods: " (count woods)))
+      (is (every? #(= :plain (terrain %)) woods) "only on plain land")
+      (is (not-any? castles woods))
+      (is (not-any? (fn [c] (some #(building-for-site? terrain %) (board/neighbors b c))) woods)
+          "buildings keep a clearing")
+      (is (> (count woods) (count (filter #(= 1 (count (filter woods (board/neighbors b %)))) woods)))
+          "woods grow in clumps")))
+  (testing "woods score like any plain tile"
+    (let [s (scenario {:units {[0 0] :red [19 19] :blue}})
+          s' (assoc-in s [:board :woods] (set (board/coords (:board s))))]
+      (is (= (game/score s :red) (game/score s' :red))))))
+
 (deftest generation-is-fair
   (doseq [seed (range 1 25)]
     (let [b (board/generate-board config seed)

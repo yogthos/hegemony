@@ -138,45 +138,75 @@
     (lathe [[0.0 (* 0.48 h)] [(* 0.19 h) (* 0.5 h)] [0.0 h]] 7
            {:band-mats [:leaf :leaf] :jitter 0.25 :seed (inc seed) :phase (* 1.3 seed)})))
 
-(defn forest-deco []
+(defn tuft [seed]
+  (lathe [[0.05 0] [0.0 0.13]] 4 {:band-mats [:grass-tuft] :jitter 0.6 :seed seed :phase seed}))
+
+(defn broadleaf
+  "A round-crowned tree, `h` tall."
+  [h seed]
   (merge-parts
-    (translate (pine 0.62 3) [-0.17 -0.12 0])
-    (translate (pine 0.48 5) [0.2 0.05 0])
-    (translate (pine 0.38 7) [-0.05 0.24 0])
-    (translate (pine 0.3 9) [0.22 -0.27 0])))
+    (lathe [[0.05 0] [0.035 (* 0.45 h)]] 5 {:band-mats [:trunk]})
+    (translate (ball (* 0.3 h) 7 4 :leaf-light {:jitter 0.3 :seed seed :phase seed})
+               [0 0 (* 0.38 h)])))
+
+(defn bush [r seed]
+  (ball r 6 3 :leaf {:jitter 0.35 :seed seed :phase seed}))
+
+(defn woods-deco
+  "Tree clumps for woods tiles, one per variant."
+  [variant]
+  (case variant
+    0 (merge-parts
+        (translate (pine 0.62 3) [-0.17 -0.12 0])
+        (translate (pine 0.48 5) [0.2 0.05 0])
+        (translate (pine 0.38 7) [-0.05 0.24 0])
+        (translate (pine 0.3 9) [0.22 -0.27 0]))
+    1 (merge-parts
+        (translate (pine 0.7 21) [0.08 0.1 0])
+        (translate (pine 0.42 23) [-0.24 -0.18 0])
+        (translate (bush 0.09 25) [0.26 -0.22 0]))
+    2 (merge-parts
+        (translate (broadleaf 0.6 31) [-0.12 0.1 0])
+        (translate (broadleaf 0.45 33) [0.2 -0.15 0])
+        (translate (tuft 35) [-0.25 -0.25 0]))
+    3 (merge-parts
+        (translate (broadleaf 0.66 41) [0.1 0.12 0])
+        (translate (pine 0.44 43) [-0.22 -0.1 0])
+        (translate (pine 0.32 45) [0.2 -0.25 0])
+        (translate (bush 0.08 47) [-0.18 0.27 0]))))
 
 (defn rock [r h seed mat]
   (lathe [[(* 1.0 r) 0] [(* 0.92 r) (* 0.45 h)] [(* 0.55 r) (* 0.85 h)] [0.0 h]] 6
          {:band-mats [mat] :bottom-mat mat :jitter 0.45 :seed seed :phase seed}))
 
-(defn mountain-deco []
-  (merge-parts
-    (translate (rock 0.32 0.62 11 :rock) [-0.06 0.02 0])
-    (translate (lathe [[0.14 0.0] [0.0 0.14]] 6 {:band-mats [:snow] :jitter 0.4 :seed 4})
-               [-0.06 0.02 0.5])
-    (translate (rock 0.17 0.3 13 :rock-light) [0.24 -0.2 0])
-    (translate (rock 0.12 0.2 17 :rock) [-0.27 -0.26 0])))
+(defn- tufts [seed spots]
+  (for [[i [x y]] (map-indexed vector spots)]
+    (translate (tuft (+ seed i)) [x y 0])))
 
-(defn tuft [seed]
-  (lathe [[0.05 0] [0.0 0.13]] 4 {:band-mats [:grass-tuft] :jitter 0.6 :seed seed :phase seed}))
+(defn- flowers [spots]
+  (for [[x y mat] spots]
+    (translate (ball 0.032 5 3 mat) [x y 0.0])))
 
-(defn field-deco []
-  (merge-parts
-    (for [[i [x y]] (map-indexed vector [[-0.28 -0.2] [0.25 0.28] [0.1 -0.3] [-0.2 0.26] [0.3 -0.05]])]
-      (translate (tuft (+ 20 i)) [x y 0]))
-    (translate (ball 0.035 5 3 :flower) [0.05 0.1 0.0])
-    (translate (ball 0.03 5 3 :flower-blue) [-0.1 -0.05 0.0])))
-
-(defn wheat-deco
-  "Rows of ripe wheat on a field site."
-  []
-  (merge-parts
-    (for [[i y] (map-indexed vector [-0.27 -0.09 0.09 0.27])
-          [j x] (map-indexed vector [-0.27 -0.09 0.09 0.27])]
-      (translate (lathe [[0.045 0] [0.03 0.12] [0.0 0.2]] 4
-                        {:band-mats [:wheat-stalk :wheat] :jitter 0.3 :seed (+ 40 (* 4 i) j)
-                         :phase (+ i j)})
-                 [x y 0]))))
+(defn meadow-deco
+  "Scatter for plain land, one per variant."
+  [variant]
+  (case variant
+    0 (merge-parts
+        (tufts 20 [[-0.28 -0.2] [0.25 0.28] [0.1 -0.3] [-0.2 0.26] [0.3 -0.05]])
+        (flowers [[0.05 0.1 :flower] [-0.1 -0.05 :flower-blue]]))
+    1 (merge-parts (tufts 50 [[0.2 0.15] [-0.25 -0.1] [0.05 -0.3]]))
+    2 (merge-parts
+        (tufts 60 [[0.28 0.25]])
+        (flowers [[-0.15 0.1 :flower] [-0.05 0.2 :flower] [0.1 -0.12 :flower-pink]
+                  [-0.22 -0.08 :flower-blue] [0.2 -0.25 :flower]]))
+    3 (merge-parts
+        (translate (rock 0.08 0.08 71 :rock-light) [0.18 -0.12 0])
+        (translate (rock 0.05 0.05 73 :rock) [0.27 -0.02 0])
+        (tufts 75 [[-0.2 0.2] [-0.28 -0.22]]))
+    4 (merge-parts
+        (translate (bush 0.1 81) [-0.15 0.12 0])
+        (translate (bush 0.07 83) [0.0 0.22 0])
+        (tufts 85 [[0.25 -0.2]]))))
 
 (declare knight*)
 
@@ -300,20 +330,22 @@
   "prefab-name → part."
   []
   (merge
-    {"P-tile-plain" (tile :meadow :dirt)
-     "P-deco-plain" (field-deco)
+    {"P-tile-plain-0" (tile :meadow :dirt)
+     "P-tile-plain-1" (tile :meadow-light :dirt)
+     "P-tile-plain-2" (tile :meadow-deep :dirt)
+     "P-tile-woods-0" (tile :forest-floor :dirt)
+     "P-tile-woods-1" (tile :forest-floor-light :dirt)
      "P-tile-field" (tile :wheat-soil :dirt)
      "P-tile-forest" (tile :forest-floor :dirt)
      "P-tile-mountain" (tile :stone :cliff)
-     "P-deco-field" (wheat-deco)
-     "P-deco-forest" (forest-deco)
-     "P-deco-mountain" (mountain-deco)
      "P-farm" (farm)
      "P-mine" (mine)
      "P-lumber-mill" (lumber-mill)
      "P-castle-ruin" (castle nil)
      "P-banner-none" (banner :cream)
      "P-cursor" (cursor :cursor)}
+    (into {} (for [i (range 5)] [(str "P-deco-plain-" i) (meadow-deco i)]))
+    (into {} (for [i (range 4)] [(str "P-deco-woods-" i) (woods-deco i)]))
     (into {}
           (for [t teams
                 :let [n (name t)
@@ -331,11 +363,13 @@
 
 (def palette
   "Material colors, Tunic-like: saturated, warm sun, cool shadows."
-  {:meadow [0.46 0.78 0.20] :wheat-soil [0.80 0.62 0.24]
-   :wheat-stalk [0.86 0.70 0.26] :forest-floor [0.18 0.52 0.20] :stone [0.50 0.47 0.58]
+  {:meadow [0.46 0.78 0.20] :meadow-light [0.53 0.81 0.25] :meadow-deep [0.40 0.72 0.19]
+   :wheat-soil [0.80 0.62 0.24]
+   :forest-floor [0.18 0.52 0.20] :forest-floor-light [0.23 0.57 0.21] :stone [0.50 0.47 0.58]
    :dirt [0.58 0.32 0.16] :cliff [0.42 0.38 0.55]
   
    :grass-tuft [0.70 0.82 0.30] :flower [0.98 0.85 0.30] :flower-blue [0.55 0.70 1.0]
+   :flower-pink [0.98 0.55 0.70] :leaf-light [0.36 0.66 0.26]
    :trunk [0.42 0.26 0.14] :leaf [0.20 0.55 0.30] :leaf-dark [0.11 0.38 0.25]
    :rock [0.46 0.44 0.54] :rock-light [0.60 0.58 0.66] :snow [0.96 0.97 1.0]
    :red-cloth [0.88 0.26 0.14] :red-dark [0.45 0.10 0.08]

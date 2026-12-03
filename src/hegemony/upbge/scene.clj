@@ -260,7 +260,8 @@
                             "P-ghost-farm-red" "P-ghost-mine-red" "P-ghost-lumber-mill-red"
                             "P-ghost-farm-green" "P-ghost-mine-green" "P-ghost-lumber-mill-green"
                             "P-ghost-farm-blue" "P-ghost-mine-blue" "P-ghost-lumber-mill-blue"
-                            "P-ghost-farm-yellow" "P-ghost-mine-yellow" "P-ghost-lumber-mill-yellow"])
+                            "P-ghost-farm-yellow" "P-ghost-mine-yellow" "P-ghost-lumber-mill-yellow"
+                            "P-tile-plain" "P-deco-plain" "P-deco-field" "P-deco-forest" "P-deco-mountain"])
 
 (def ^:private align-of
   (merge {"HUDHelp" "LEFT" "HUDAI" "LEFT" "HUDTile" "RIGHT"}

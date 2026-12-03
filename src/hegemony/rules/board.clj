@@ -34,6 +34,8 @@
    ;; resource sites of each kind per seat: the first near its castle, the
    ;; rest out in contested land
    :sites {:field 2 :forest 2 :mountain 2}
+   ;; scenery: clumps of trees on plain land, `size` tiles each
+   :woods {:clumps 9 :size [3 8]}
    ;; sites keep this many plain tiles between them (Chebyshev distance - 1)
    :site-gap 2
    ;; home sites lie within this many steps of the castle; contested ones
@@ -151,6 +153,36 @@
   (when-let [sites (place-sites board config seed)]
     (into {} (map (fn [c] [c (get sites c :plain)])) (coords board))))
 
+(defn- woods-for
+  "Clumps of decorative woods on plain land, clear of castles and of the
+  tiles around buildings. Scenery only: the rules never look at them."
+  [board config seed]
+  (let [{:keys [clumps size]} (:woods config)
+        [lo hi] size
+        terrain (:terrain board)
+        site? #(some? (building-for (terrain %)))
+        reserved (start-area board (:starts config))
+        open? (fn [c] (and (not (reserved c)) (not (site? c))
+                           (not-any? site? (neighbors board c))))
+        cells (filter open? (random/shuffled seed (coords board)))
+        rolls (random/uniform-floats (+ 7 seed) (* clumps (inc hi)))]
+    (loop [woods #{} seeds cells k 0]
+      (if (or (>= k clumps) (empty? seeds))
+        woods
+        (let [target (+ lo (long (* (- (inc hi) lo) (nth rolls (* k (inc hi))))))
+              ;; grow from the seed, always picking a frontier tile at random
+              clump (loop [clump [(first seeds)] i 1]
+                      (let [frontier (vec (distinct (for [c clump n (neighbors board c)
+                                                          :when (and (open? n) (not (woods n))
+                                                                     (not (some #{n} clump)))]
+                                                      n)))]
+                        (if (or (>= (count clump) target) (empty? frontier))
+                          clump
+                          (recur (conj clump (nth frontier (long (* (count frontier)
+                                                                     (nth rolls (+ i (* k (inc hi))))))))
+                                 (inc i)))))]
+          (recur (into woods clump) (remove (into woods clump) (rest seeds)) (inc k)))))))
+
 (defn valid-board? [board config]
   (let [starts (:starts config)
         players (seats-for (:players config 2))
@@ -189,7 +221,8 @@
       (let [terrain (terrain-for base config terrain-seed)
             board (assoc base :terrain terrain)]
         (cond
-          (and terrain (valid-board? board config)) board
+          (and terrain (valid-board? board config))
+          (assoc board :woods (woods-for board config terrain-seed))
           (>= attempt 200) (throw (ex-info "Could not generate a fair board"
                                            {:seed seed}))
           :else (recur (inc attempt)

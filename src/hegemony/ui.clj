@@ -5,10 +5,10 @@
             [hegemony.hud :as hud-text]
             [hegemony.rules.board :as board]
             [hegemony.rules.view :as view]
+            [hegemony.scenery :as scenery]
             [hegemony.state :as state]))
 
-(defn- hash01 [[x y] salt]
-  (/ (double (mod (+ (* 73856093 x) (* 19349663 y) (* 83492791 salt)) 1000)) 1000.0))
+(def ^:private hash01 scenery/hash01)
 
 (def ^:private building-label {:farm "Farm" :mine "Mine" :lumber-mill "Lumber mill"})
 
@@ -24,17 +24,17 @@
         castle (get-in view [:castles coord])
         controller (get-in view [:control coord])
         turn (fn [salt] [0 0 (* 2.0 Math/PI (hash01 coord salt))])
-        bare? (and (nil? unit) (nil? building) (nil? castle))]
-    (cond-> [[:piece {:key [:tile coord] :prefab (str "P-tile-" (name terrain))
-                      :location [x y 0]}]]
+        bare? (and (nil? unit) (nil? building) (nil? castle))
+        look (when terrain (scenery/tile-look view coord))]
+    (cond-> [[:piece {:key [:tile coord] :prefab (:tile look) :location [x y 0]}]]
       castle
       (conj [:piece {:key [:castle coord]
                      :prefab (if (:ruin? castle) "P-castle-ruin"
                                  (str "P-castle-" (name (:owner castle))))
                      :location [x y 0] :rotation [0 0 (+ (get facing (:owner castle) 0) 0.9)]}])
 
-      (and terrain bare?)
-      (conj [:piece {:key [:deco coord] :prefab (str "P-deco-" (name terrain))
+      (and bare? (:deco look))
+      (conj [:piece {:key [:deco coord] :prefab (:deco look)
                      :location [x y 0] :rotation (turn 2)
                      :scale (let [s (+ 0.85 (* 0.3 (hash01 coord 3)))] [s s s])}])
 
@@ -104,7 +104,7 @@
           castle (get-in view [:castles coord])
           controller (get-in view [:control coord])
           domain (get-in view [:domains coord])]
-      (str (str/capitalize (name terrain))
+      (str (if (contains? (:woods view) coord) "Woods" (str/capitalize (name terrain)))
            (when castle
              (str "  -  " (str/capitalize (name (:owner castle))) " castle"
                   (when (:ruin? castle) " (ruin)")))

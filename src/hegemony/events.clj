@@ -32,6 +32,8 @@
            (every? (fn [[c k]] (and (coordinate? board c) (contains? (set board/terrains) k)))
                    (:terrain board))
            (= (count (:terrain board)) (* (:width board) (:height board)))
+           (every? #(and (coordinate? board %) (= :plain (get-in board [:terrain %])))
+                   (:woods board))
            (every? (fn [[p c]] (and (player? p) (coordinate? board c))) (:starts board))
            (every? (fn [[c u]] (and (coordinate? board c) (player? (:owner u)))) units)
            (every? (fn [[c b]] (and (coordinate? board c)
