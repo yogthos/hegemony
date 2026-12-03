@@ -512,3 +512,50 @@
                               :round 4 :player :blue})]
     (is (true? (get-in s [:armed :red])))
     (is (false? (get-in (game/end-turn s) [:armed :red])) "summer ends: the forge goes cold")))
+
+;; --- winter supply: cut-off groups freeze when winter ends ------------------
+
+(defn- wintry [opts]
+  (let [s (seasonal :both opts)]
+    (game/settle (assoc-in s [:config :seasons :winter-supply] #{:lumber-mill}))))
+
+(def ^:private winter-board
+  {:units {[5 5] :red             ; holds a farm alone: no firewood
+           [10 9] :red [10 8] :red ; holds the mill
+           [15 14] :red            ; beside its castle
+           [2 17] :blue}           ; out in the cold
+   :buildings {[5 6] :farm [10 10] :lumber-mill}
+   :castles {[15 15] :red [3 3] :blue}
+   :player :blue})
+
+(deftest winter-freezes-cut-off-groups
+  (let [s (wintry (assoc winter-board :round 8))
+        after (game/end-turn s)]
+    (is (= :winter (game/season s)))
+    (is (= :spring (game/season after)))
+    (is (= #{[10 9] [10 8] [15 14]} (set (keys (:units after))))
+        "only groups touching a held mill or their castle get through")
+    (is (nil? (get-in after [:analysis :buildings [5 6] :owner])) "the farm is free again")))
+
+(deftest winter-freeze-waits-for-the-last-round
+  (let [s (wintry (assoc winter-board :round 7))]
+    (is (= 5 (count (:units (game/end-turn s)))))))
+
+(deftest winter-supply-can-be-off
+  (let [s (game/settle (assoc-in (seasonal :both (assoc winter-board :round 8))
+                                 [:config :seasons :winter-supply] nil))]
+    (is (= 5 (count (:units (game/end-turn s)))))))
+
+(deftest the-trailing-player-opens-the-year
+  ;; blue trails (no stores); after the thaw blue moves first
+  (let [s (assoc (wintry (assoc winter-board :round 8)) :stores {:red 10})
+        after (game/end-turn s)]
+    (is (= :blue (get-in after [:turn :player])))
+    (is (= :red (get-in (game/end-turn after) [:turn :player])) "then red, in the same round")
+    (is (= 9 (get-in (game/end-turn after) [:turn :round])))))
+
+(deftest view-shows-who-will-freeze
+  (let [v (view/project (wintry (assoc winter-board :round 8)) :red)]
+    (is (true? (:winter-supply? v)))
+    (is (= 1 (get-in v [:players :red :cold])))
+    (is (= 1 (get-in v [:players :blue :cold])))))

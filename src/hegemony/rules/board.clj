@@ -53,9 +53,12 @@
    ;; to its season (farms feed at harvest, mills give firewood in winter,
    ;; mines arm in spring and summer); :stores banks `yields` points per
    ;; building held through a round of its season; :both does both; :off
-   ;; is all-year buffs
+   ;; is all-year buffs. When winter ends, groups touching neither their
+   ;; castle nor a held building of a `winter-supply` kind freeze, and the
+   ;; player behind opens the new year
    :seasons {:rules :both :length 3
-             :yields {:farm {:autumn 2} :mine {:summer 1} :lumber-mill {:winter 1}}}
+             :yields {:farm {:autumn 2} :mine {:summer 1} :lumber-mill {:winter 1}}
+             :winter-supply #{:lumber-mill}}
    :max-rounds 100})
 
 (defn victory-points [config n]

@@ -19,6 +19,7 @@
      :season-rules (game/season-rules state)
      :season-left (game/season-left state)
      :yields (game/season-yields state)
+     :winter-supply? (boolean (game/rounds-to-thaw state))
      :units (into {}
                   (map (fn [[c u]]
                          [c (assoc u :armed? (boolean (get-in state [:armed (:owner u)])))]))
@@ -46,6 +47,10 @@
                                        :points (game/score state p)
                                        :monopolies (game/monopolies state p)
                                        :stores (game/stores state p)
+                                       :cold (if (= :winter (game/season state))
+                                               (count (filter #(= p (get-in state [:units % :owner]))
+                                                              (game/cold-units state)))
+                                               0)
                                        :out? (contains? out p)}
                                 (= p player)
                                 (assoc :farms (game/controlled-buildings state p :farm)

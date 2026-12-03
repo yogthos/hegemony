@@ -42,12 +42,16 @@
 
 (defn season-note
   "What the season pays now, and how long it lasts."
-  [{:keys [season season-rules season-left yields]}]
+  [{:keys [season season-rules season-left yields winter-supply?]}]
   (if (or (nil? season) (= :off season-rules))
     ""
-    (let [parts (cond-> []
-                  (not= :stores season-rules) (conj (harvest-notes season))
-                  (not= :harvest season-rules) (into (paying yields season)))
+    (let [parts (cond
+                  (and winter-supply? (= :winter season))
+                  ["groups not beside your castle or a held mill freeze when it ends"]
+                  :else
+                  (cond-> []
+                    (not= :stores season-rules) (conj (harvest-notes season))
+                    (not= :harvest season-rules) (into (paying yields season))))
           later (if (and season-left (> season-left 1))
                   (str season-left " rounds left")
                   (str "next: " (name (next-season season))))]
@@ -61,7 +65,7 @@
   "Header and lines for one player's panel: points towards the target,
   buffs, monopolies and supplies. Building counts are only present for the
   viewer, so the armament hint shows on their own panel."
-  [player {:keys [armed? income points monopolies out? mines mills stores]}
+  [player {:keys [armed? income points monopolies out? mines mills stores cold]}
    {:keys [mode human-color target] :as options}]
   (let [who (cond (not= :ai mode) ""
                   (= player human-color) "  (you)"
@@ -72,7 +76,9 @@
                 (and income (> income 1)) (conj (str "Income: " income " units per turn"))
                 (seq monopolies) (conj (str "Monopoly: "
                                             (str/join ", " (map kind-plural (sort monopolies))))))
-        buffs (cond-> buffs (and stores (pos? stores)) (conj (str "Stores: " stores " points")))
+        buffs (cond-> buffs
+                (and stores (pos? stores)) (conj (str "Stores: " stores " points"))
+                (and cold (pos? cold)) (conj (str "Cold: " cold (if (= 1 cold) " unit" " units") " will freeze")))
         hint (when (and (not armed?) mines (pos? (+ mines mills)) (not (:seasonal? options)))
                (str "Mine " (min mines 1) "/1  Mill " (min mills 1) "/1 for armament"))]
     {:title (str (str/upper-case (name player)) who (when out? "  -  out"))

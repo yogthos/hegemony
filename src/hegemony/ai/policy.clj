@@ -68,18 +68,28 @@
 (defn- tie-key-fn
   "Orders equally scored tiles the same way for every seat, so a mirrored
   position gets mirrored choices: nearer the centre, then nearer the
-  mover's own units, then by the smallest tile of the rotation orbit."
+  mover's own units, then by the smallest tile of the rotation orbit, then
+  by the tile as seen from the mover's castle."
   [state]
   (let [b (:board state)
         player (get-in state [:turn :player])
         own (or (seq (keep (fn [[c u]] (when (= player (:owner u)) c)) (:units state)))
                 (keep #(get-in b [:starts %]) [player]))
         cx (/ (dec (:width b)) 2.0)
-        cy (/ (dec (:height b)) 2.0)]
+        cy (/ (dec (:height b)) 2.0)
+        ;; quarter turns that carry the mover's castle onto the first seat's
+        castle-of (fn [p] (some (fn [[c q]] (when (= p q) c)) (:castles state)))
+        mine (castle-of player)
+        home (castle-of (first (game/players state)))
+        turns (or (when (and mine home)
+                    (first (keep-indexed #(when (= home %2) %1) (board/rotations b mine))))
+                  0)]
     (fn [[x y :as c]]
       [(+ (Math/abs (- x cx)) (Math/abs (- y cy)))
        (if (seq own) (reduce min (map #(board/manhattan c %) own)) 0)
-       (first (sort (board/rotations b c)))])))
+       (first (sort (board/rotations b c)))
+       ;; tiles of one orbit: compare them in the mover's own frame
+       (nth (board/rotations b c) turns)])))
 
 (defn- ranked
   "`scored` [[tile score] ...] best first, ties broken by tie-key-fn."
@@ -109,6 +119,39 @@
       ;; a tie takes a rival's building from them
       (and owner (= (+ mine s) theirs)) (* 0.8 weight)
       :else (* 0.3 weight))))
+
+(defn chill
+  "How much winter's freeze weighs now: nothing until winter, then rising
+  to 1 in its final round. Starting earlier pulls units off the harvest."
+  [state]
+  (if (and (game/rounds-to-thaw state) (= :winter (game/season state)))
+    (/ 1.0 (game/season-left state))
+    0.0))
+
+(defn- warmth-at
+  "Placement bonus for linking `player`'s cold groups to supply: tile → the
+  cold units a unit there would bring in."
+  [state player]
+  (let [w (chill state)
+        cold (when (pos? w) (game/cold-units state))]
+    (if (empty? cold)
+      {}
+      (let [b (:board state)
+            units (:units state)
+            own? #(= player (get-in units [% :owner]))
+            warm-tile? (fn [c] (or (= player (get-in state [:castles c]))
+                                   (and (= :lumber-mill (get-in state [:buildings c :kind]))
+                                        (= player (get-in state [:analysis :buildings c :owner])))
+                                   (and (own? c) (not (cold c)))))
+            groups (filter #(and (own? (first %)) (cold (first %))) (placement/all-groups units))
+            group-of (into {} (for [g groups c g] [c g]))]
+        (into {}
+              (for [g groups
+                    c (distinct (mapcat #(board/neighbors b %) g))
+                    :when (free? state c)
+                    :let [nbrs (board/neighbors b c)]
+                    :when (some warm-tile? nbrs)]
+                [c (* w (count (into #{} (comp (keep group-of) cat) nbrs)))]))))))
 
 (defn- shape-of
   "Per-player geometry used by several candidate kinds."
@@ -160,6 +203,7 @@
                                   m))
                               {} safe)
         own-castle (some (fn [[c p]] (when (= p player) c)) (:castles state))
+        warmth (warmth-at state player)
         ;; only consider the neighbourhood of existing units and castles:
         ;; distant placements on a 20x20 board are almost never the best move
         ;; grow from our own units and castle; meet rivals only at contact
@@ -173,7 +217,8 @@
                          c)
                        (mapcat #(board/neighbors b %) rival-sites)
                        ;; every building's free sides: control is the point
-                       (mapcat #(board/neighbors b %) (keys (:buildings state)))))]
+                       (mapcat #(board/neighbors b %) (keys (:buildings state)))
+                       (keys warmth)))]
     (for [coord nearby
           :when (free? state coord)
           :let [d (regions/domain-at analysis coord)]
@@ -202,6 +247,7 @@
                   (* 12.0 (get save-at coord 0))
                   (* 25.0 (get kill-at coord 0))
                   (* 14.0 (get save-enclosed coord 0))
+                  (* 6.0 (get warmth coord 0.0))
                   (* 1.2 (get closers coord 0))
                   (if (contains? gaps coord) 3.0 0.0)
                   (if (contains? rival-gaps coord) 1.0 0.0)
@@ -307,6 +353,10 @@
         units (/ (diff #(game/unit-count state %)) 20.0)
         liberties (/ (diff #(liberty-total groups %)) 40.0)
         safety (let [risk (group-risk state)] (diff #(- (get risk % 0.0))))
+        cold (let [w (chill state)
+                   frozen (when (pos? w) (frequencies (keep #(get-in state [:units % :owner])
+                                                            (game/cold-units state))))]
+               (diff #(- (* w (get frozen % 0)))))
         holdings (let [held (frequencies (keep (fn [[c b]]
                                                   (when-let [o (get-in state [:analysis :buildings c :owner])]
                                                     [o (:kind b)]))
@@ -317,7 +367,7 @@
                                     (* 0.35 (/ potential target))
                                     (* 0.10 income) (* 0.08 armed)
                                     (* 0.06 units) (* 0.05 liberties)
-                                    (* 0.06 safety) (* 0.004 holdings))))]
+                                    (* 0.06 safety) (* 0.03 cold) (* 0.004 holdings))))]
     {:win-loss win-loss
      :score-mean score
      :score-mean-sq (* score score)

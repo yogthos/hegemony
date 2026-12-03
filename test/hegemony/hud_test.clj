@@ -102,3 +102,16 @@
   (is (= "Autumn: harvest, +1 unit per farm, farms bank 2 a round   ·   3 rounds left"
          (hud/season-note {:season :autumn :season-rules :both :season-left 3
                            :yields {:farm {:autumn 2}}}))))
+
+(deftest winter-note-warns-of-the-freeze
+  (is (= "Winter: groups not beside your castle or a held mill freeze when it ends   ·   2 rounds left"
+         (hud/season-note {:season :winter :season-rules :both :season-left 2 :winter-supply? true
+                           :yields {:lumber-mill {:winter 1}}})))
+  (is (= "Winter: lumber mills give +1 unit, lumber mills bank 1 a round   ·   2 rounds left"
+         (hud/season-note {:season :winter :season-rules :both :season-left 2
+                           :yields {:lumber-mill {:winter 1}}}))))
+
+(deftest panels-count-units-that-will-freeze
+  (is (= ["4 / 120 points" "Income: 2 units per turn" "Cold: 3 units will freeze"]
+         (:lines (hud/player-panel :red {:income 2 :points 4 :cold 3}
+                                   {:mode :hotseat :target 120})))))

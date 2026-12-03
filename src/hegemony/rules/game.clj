@@ -199,7 +199,7 @@
   "Active seats starting from the round's first player."
   [state]
   (let [ps (players state)
-        initial (get-in state [:board :initial-player])
+        initial (or (:lead state) (get-in state [:board :initial-player]))
         i (max 0 (index-of ps initial))
         out (or (:out state) #{})]
     (into [] (remove out) (concat (drop i ps) (take i ps)))))
@@ -232,6 +232,64 @@
       (recompute (update state :out (fnil into #{}) gone))
       state)))
 
+(defn- warmed?
+  "Whether `group` gets through winter: it touches its owner's castle or a
+  building of a `warm` kind that its owner holds."
+  [state warm group]
+  (let [owner (get-in state [:units (first group) :owner])]
+    (some (fn [c]
+            (or (= owner (get-in state [:castles c]))
+                (and (warm (get-in state [:buildings c :kind]))
+                     (= owner (get-in state [:analysis :buildings c :owner])))))
+          (mapcat #(board/neighbors (:board state) %) group))))
+
+(defn rounds-to-thaw
+  "Rounds left before winter's freeze, this one included, or nil when
+  winter supply is off."
+  [state]
+  (when (and (seq (:winter-supply (season-config state)))
+             (not= :off (season-rules state)))
+    (let [len (max 1 (:length (season-config state)))
+          round (get-in state [:turn :round] 1)
+          ;; the freeze comes at the end of every (4 * len)-th round
+          year (* 4 len)]
+      (inc (mod (- year (mod round year)) year)))))
+
+(defn cold-units
+  "With `:winter-supply` set, the units winter would take if it ended now:
+  every group cut off from its castle and from a held building of those
+  kinds."
+  [state]
+  (if-let [warm (and (rounds-to-thaw state) (not-empty (:winter-supply (season-config state))))]
+    (into #{} (comp (remove #(warmed? state warm %)) cat)
+          (placement/all-groups (:units state)))
+    #{}))
+
+(defn- year-lead
+  "The seat to open the new year: whoever has the fewest points. A tie
+  keeps the current opener."
+  [state]
+  (let [active (active-players state)
+        points (into {} (map (fn [p] [p (score state p)])) active)
+        low (reduce min (vals points))
+        current (or (:lead state) (get-in state [:board :initial-player]))]
+    (if (= low (get points current)) current (first (filter #(= low (points %)) active)))))
+
+(defn- thaw
+  "At the end of winter's last round, groups cut off from supply freeze and
+  the player behind opens the new year."
+  [state]
+  (if (= 1 (rounds-to-thaw state))
+    (let [cold (cold-units state)
+          state' (if (seq cold)
+                   (-> state
+                       (update :units #(apply dissoc % cold))
+                       (update :history conj [:freeze (into {} (map (fn [c] [c (get-in state [:units c :owner])])) cold)])
+                       recompute)
+                   state)]
+      (assoc state' :lead (year-lead state')))
+    state))
+
 (defn end-turn [state]
   (if (:winner state)
     state
@@ -239,7 +297,7 @@
           order (turn-order state)
           completing-round? (= player (peek order))
           state' (cond-> (update state :history conj [:end-turn player])
-                   completing-round? (-> bank-yields eliminate))
+                   completing-round? (-> bank-yields eliminate thaw))
           result (when completing-round? (round-result state'))]
       (if result
         (assoc state' :winner (first result) :victory (second result))
