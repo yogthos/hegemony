@@ -49,6 +49,7 @@
                            [p (cond-> {:armed? (boolean (get-in state [:armed p]))
                                        :income (game/income state p)
                                        :points (game/score state p)
+                                       :parts (game/score-parts state p)
                                        :monopolies (game/monopolies state p)
                                        :stores (game/stores state p)
                                        :cold (count (filter #(= p (get-in state [:units % :owner])) cold))

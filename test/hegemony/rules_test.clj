@@ -360,6 +360,23 @@
     (is (= #{:farm} (game/monopolies two :red)))
     (is (= (inc (game/score one :red)) (game/score forest :red)) "forests are worth 2")))
 
+(deftest held-buildings-score-anywhere
+  ;; red holds the farm from outside any domain: its tile and the building
+  (let [s (scenario {:units {[5 5] :red [19 19] :blue} :buildings {[5 6] :farm [12 12] :mine}})]
+    (is (= :red (get-in s [:analysis :buildings [5 6] :owner])))
+    (is (= {:land 1 :buildings 3 :stores 0} (game/score-parts s :red)))
+    (is (= 4 (game/score s :red)))
+    (is (= {:land 0 :buildings 0 :stores 0} (game/score-parts s :blue)) "the unheld mine scores nothing"))
+  (testing "two held farms are a monopoly, in a domain or not"
+    (let [s (scenario {:units {[5 5] :red [10 10] :red [19 19] :blue}
+                       :buildings {[5 6] :farm [10 11] :farm}})]
+      (is (= (+ 3 3 5) (:buildings (game/score-parts s :red))))
+      (is (= #{:farm} (game/monopolies s :red)))))
+  (testing "stores are their own part"
+    (let [s (assoc (scenario {:units {[5 5] :red [19 19] :blue}}) :stores {:red 7})]
+      (is (= 7 (:stores (game/score-parts s :red))))
+      (is (= (reduce + (vals (game/score-parts s :red))) (game/score s :red))))))
+
 (deftest garrison-defends-a-domain
   (let [units (merge (zipmap (ring 2 14) (repeat :red)) {[8 9] :red [8 15] :blue})
         s (scenario {:units units :buildings {[8 8] :farm} :player :blue})
@@ -376,8 +393,8 @@
         (is (= :garrisoned (:reason (game/place s [5 5]))))))))
 
 (deftest domination-victory-after-round
-  (is (= 120 (game/victory-points (scenario {}))))
-  (is (= 72 (game/victory-points (scenario {:players 4}))))
+  (is (= (get-in config [:victory-points 2]) (game/victory-points (scenario {}))))
+  (is (= (get-in config [:victory-points 4]) (game/victory-points (scenario {:players 4}))))
   (let [wall (for [x (range 20)] [x 1])
         s (scenario {:units (merge (zipmap wall (repeat :red)) {[0 0] :blue})
                      :buildings {[5 10] :farm}
@@ -581,3 +598,7 @@
   (let [s (scenario {:units {[4 5] :red [4 4] :red [6 5] :blue [15 15] :blue}
                      :buildings {[5 5] :farm}})]
     (is (= {:red 2 :blue 1} (get-in (view/project s :blue) [:buildings [5 5] :forces])))))
+
+(deftest view-breaks-down-points
+  (let [s (scenario {:units {[5 5] :red [19 19] :blue} :buildings {[5 6] :farm}})]
+    (is (= {:land 1 :buildings 3 :stores 0} (get-in (view/project s :blue) [:players :red :parts])))))

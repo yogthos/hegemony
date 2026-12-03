@@ -93,10 +93,14 @@
          (hud/season-note {:season :spring :season-rules :stores :season-left 3 :yields {}})))
   (is (= "" (hud/season-note {:season :winter :season-rules :off}))))
 
-(deftest panels-show-income-and-stores
-  (is (= ["4 / 120 points" "Income: 3 units per turn" "Stores: 6 points"]
-         (:lines (hud/player-panel :red {:income 3 :points 4 :stores 6}
-                                   {:mode :hotseat :target 120})))))
+(deftest panels-show-where-points-come-from
+  (is (= ["49 / 120 points" "Land 30  ·  Buildings 13  ·  Stores 6" "Income: 3 units per turn"]
+         (:lines (hud/player-panel :red {:income 3 :points 49 :parts {:land 30 :buildings 13 :stores 6}}
+                                   {:mode :hotseat :target 120}))))
+  (is (= ["0 / 120 points" "No buffs yet"]
+         (:lines (hud/player-panel :red {:points 0 :parts {:land 0 :buildings 0 :stores 0}}
+                                   {:mode :hotseat :target 120})))
+      "nothing to break down yet"))
 
 (deftest season-note-for-both
   (is (= "Autumn: harvest, +1 unit per farm, farms bank 2 a round   ·   3 rounds left"

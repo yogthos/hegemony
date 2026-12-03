@@ -65,7 +65,7 @@
   "Header and lines for one player's panel: points towards the target,
   buffs, monopolies and supplies. Building counts are only present for the
   viewer, so the armament hint shows on their own panel."
-  [player {:keys [armed? income points monopolies out? mines mills stores cold]}
+  [player {:keys [armed? income points monopolies out? mines mills stores cold parts]}
    {:keys [mode human-color target] :as options}]
   (let [who (cond (not= :ai mode) ""
                   (= player human-color) "  (you)"
@@ -76,13 +76,17 @@
                 (and income (> income 1)) (conj (str "Income: " income " units per turn"))
                 (seq monopolies) (conj (str "Monopoly: "
                                             (str/join ", " (map kind-plural (sort monopolies))))))
+        ;; the breakdown replaces the old stores line
         buffs (cond-> buffs
-                (and stores (pos? stores)) (conj (str "Stores: " stores " points"))
+                (and (nil? parts) stores (pos? stores)) (conj (str "Stores: " stores " points"))
                 (and cold (pos? cold)) (conj (str "Cold: " cold (if (= 1 cold) " unit" " units") " will freeze")))
         hint (when (and (not armed?) mines (pos? (+ mines mills)) (not (:seasonal? options)))
                (str "Mine " (min mines 1) "/1  Mill " (min mills 1) "/1 for armament"))]
     {:title (str (str/upper-case (name player)) who (when out? "  -  out"))
      :lines (-> [(str (or points 0) " / " target " points")]
+                (cond-> (and parts (pos? (reduce + 0 (vals parts))))
+                  (conj (str "Land " (:land parts 0) "  ·  Buildings " (:buildings parts 0)
+                             "  ·  Stores " (:stores parts 0))))
                 (into (cond hint (conj buffs hint)
                             (empty? buffs) ["No buffs yet"]
                             :else buffs)))}))

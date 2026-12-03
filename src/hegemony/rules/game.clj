@@ -89,32 +89,45 @@
               (:buildings state)))
     state))
 
-(defn score
-  "Points for `player`: every tile scoring for them (forests worth more),
-  plus each structure inside their domains, plus a monopoly bonus for each
-  building kind they hold enough of inside their domains."
+(defn- scoring-buildings
+  "Coords of the buildings that score for `player`: those they hold, and
+  those inside their domains (no rival can stand beside them there)."
   [state player]
-  (let [{:keys [forest building castle monopoly monopoly-size]}
-        (merge (:scoring board/default-config) (get-in state [:config :scoring]))
-        terrain (get-in state [:board :terrain])
-        tiles (keep (fn [[c o]] (when (= player o) c)) (get-in state [:analysis :control]))
-        land (reduce + 0 (map #(if (= :forest (terrain %)) forest 1) tiles))
-        domains (filter #(= player (:owner %)) (get-in state [:analysis :domains]))
-        structures (mapcat :structures domains)
-        kinds (keep #(get-in state [:buildings % :kind]) structures)
-        castles (count (filter #(contains? (:castles state) %) structures))
-        sets (count (filter #(>= % monopoly-size) (vals (frequencies kinds))))]
-    (+ land (* building (count kinds)) (* castle castles) (* monopoly sets)
-       (stores state player))))
+  (let [domains (filter #(= player (:owner %)) (get-in state [:analysis :domains]))]
+    (into (set (keep (fn [[c b]] (when (= player (:owner b)) c)) (get-in state [:analysis :buildings])))
+          (comp (mapcat :structures) (filter #(contains? (:buildings state) %)))
+          domains)))
 
 (defn monopolies
-  "Building kinds `player` holds a monopoly of."
+  "Building kinds `player` scores at least `monopoly-size` of."
   [state player]
   (let [size (or (get-in state [:config :scoring :monopoly-size])
                  (get-in board/default-config [:scoring :monopoly-size]))
-        domains (filter #(= player (:owner %)) (get-in state [:analysis :domains]))
-        kinds (keep #(get-in state [:buildings % :kind]) (mapcat :structures domains))]
+        kinds (map #(get-in state [:buildings % :kind]) (scoring-buildings state player))]
     (set (keep (fn [[k n]] (when (>= n size) k)) (frequencies kinds)))))
+
+(defn score-parts
+  "Where `player`'s points come from. :land is every tile scoring for them
+  (forests worth more) plus their castle inside a domain; :buildings is
+  each building they hold or enclose, plus a bonus for each kind they have
+  a monopoly of; :stores is what they banked through the seasons."
+  [state player]
+  (let [{:keys [forest building castle monopoly]}
+        (merge (:scoring board/default-config) (get-in state [:config :scoring]))
+        terrain (get-in state [:board :terrain])
+        tiles (keep (fn [[c o]] (when (= player o) c)) (get-in state [:analysis :control]))
+        domains (filter #(= player (:owner %)) (get-in state [:analysis :domains]))
+        castles (count (filter #(contains? (:castles state) %) (mapcat :structures domains)))]
+    {:land (+ (reduce + 0 (map #(if (= :forest (terrain %)) forest 1) tiles))
+              (* castle castles))
+     :buildings (+ (* building (count (scoring-buildings state player)))
+                   (* monopoly (count (monopolies state player))))
+     :stores (stores state player)}))
+
+(defn score
+  "Points for `player`: the sum of score-parts."
+  [state player]
+  (reduce + 0 (vals (score-parts state player))))
 
 (defn victory-points [state]
   (board/victory-points (:config state) (count (players state))))
