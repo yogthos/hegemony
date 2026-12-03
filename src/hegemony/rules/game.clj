@@ -22,8 +22,8 @@
   (if (get-in state [:armed player]) 2 1))
 
 (defn controlled-buildings
-  "`player`'s working buildings of `kind`: those where they have more units
-  orthogonally beside it than anyone else. A tie works for nobody."
+  "`player`'s working buildings of `kind`: those where their groups touching
+  it are stronger than anyone else's. A tie works for nobody."
   [state player kind]
   (count (filter (fn [[coord {k :kind}]]
                    (and (= kind k)

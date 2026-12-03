@@ -229,7 +229,15 @@
     (is (= :red (ctl {[4 5] :red})))
     (is (= :blue (ctl {[4 5] :red [6 5] :blue [5 4] :blue})))
     (is (nil? (ctl {[4 5] :red [6 5] :blue})) "equal force: nobody")
-    (is (nil? (ctl {[4 4] :red})) "diagonal does not count")))
+    (is (nil? (ctl {[4 4] :red})) "diagonal does not count")
+    (testing "a group touching the building brings all its units"
+      ;; red's chain of three touches the farm at [4 5]; blue's two units
+      ;; touch it apart
+      (is (= :red (ctl {[4 5] :red [4 4] :red [3 4] :red [5 4] :blue [6 5] :blue})))
+      (is (nil? (ctl {[4 5] :red [3 5] :red [5 4] :blue [6 5] :blue})) "2 against 2")
+      (is (= :blue (ctl {[4 5] :red [5 4] :blue [6 4] :blue})) "blue's pair counts 2")
+      (is (= :red (ctl {[4 5] :red [4 6] :red [5 6] :red [6 5] :blue}))
+          "a group touching on two sides counts each unit once: 3 against 1"))))
 
 (deftest armed-units-count-double
   ;; red's mine and mill sit inside a domain in the corner

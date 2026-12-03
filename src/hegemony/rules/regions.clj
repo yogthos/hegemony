@@ -1,9 +1,10 @@
 (ns hegemony.rules.regions
   "Correlation of forces and domains.
 
-  Force is the sum of the strengths of a player's units orthogonally
-  adjacent to a building; the strictly greatest force controls it and gets
-  its buff. A tie controls nothing.
+  Force is the sum of the strengths of a player's units in groups that
+  touch a building (orthogonally): a unit beside it brings every unit
+  connected to it. The strictly greatest force controls the building and
+  gets its buff. A tie controls nothing.
 
   Land is scored by domains, after Klaus Teuber's Domaine. For a player P,
   take the connected areas of tiles that do not hold P's units.
@@ -17,7 +18,8 @@
   its garrison; the rest are its outer wall. Another player may
   only enter a domain when the strength of their units pressing on its
   members exceeds the garrison's (see `breach?`)."
-  (:require [hegemony.rules.board :as board]))
+  (:require [hegemony.rules.board :as board]
+            [hegemony.rules.placement :as placement]))
 
 (defn- force-of [units strength coords]
   (reduce (fn [forces coord]
@@ -34,13 +36,17 @@
     (when (and p (pos? f) (or (nil? g) (> f g))) p)))
 
 (defn building-control
-  "{coord {:owner player-or-nil :forces {player n}}} for every building."
+  "{coord {:owner player-or-nil :forces {player n}}} for every building.
+  A unit beside a building brings its whole group: every unit connected to
+  it counts, each once."
   [board units buildings strength]
-  (into {}
-        (map (fn [[coord _]]
-               (let [forces (force-of units strength (board/neighbors board coord))]
-                 [coord {:owner (winner forces) :forces forces}])))
-        buildings))
+  (let [group-of (into {} (for [g (placement/all-groups units) c g] [c g]))]
+    (into {}
+          (map (fn [[coord _]]
+                 (let [touching (into #{} (mapcat #(get group-of %)) (board/neighbors board coord))
+                       forces (force-of units strength touching)]
+                   [coord {:owner (winner forces) :forces forces}])))
+          buildings)))
 
 (defn supply-fn
   "Liberty predicate for placement/liberties: plain ground supplies

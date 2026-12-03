@@ -217,3 +217,15 @@
         orbit [[17 19] [0 17] [2 0] [19 2]]]
     (is (= 4 (count (set (map red orbit)))) "no two orbit tiles tie")
     (is (every? #(= (red %) (blue (rot %))) orbit))))
+
+(deftest ai-joins-a-group-to-take-a-building
+  ;; blue holds the farm 2-1; red's pair at [2 5]-[2 6] sits one tile from
+  ;; red's unit beside the farm: [3 5] joins them, 3 against 2
+  (let [s (scenario {:units {[4 5] :red [2 5] :red [2 6] :red [5 4] :blue [6 5] :blue
+                             [15 15] :blue [16 16] :red}
+                     :buildings {[5 5] :farm}})
+        top3 (set (map :action (take 3 (policy/candidate-actions s))))]
+    (is (= :blue (get-in s [:analysis :buildings [5 5] :owner])))
+    (is (:ok? (game/place s [3 5])))
+    (is (= :red (get-in (:state (game/place s [3 5])) [:analysis :buildings [5 5] :owner])))
+    (is (contains? top3 [:place [3 5]]) (pr-str top3))))
