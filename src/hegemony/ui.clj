@@ -98,36 +98,6 @@
            :else ""))
     "Hot-seat"))
 
-(defn- tally
-  "Each side's force on a building, strongest first: \"  ·  red 3, blue 2\"."
-  [forces]
-  (when (seq forces)
-    (str "  ·  " (str/join ", " (for [[p f] (sort-by (fn [[p f]] [(- f) (.indexOf board/seats p)]) forces)]
-                                   (str (name p) " " f))))))
-
-(defn- tile-info [view coord]
-  (if (nil? coord)
-    ""
-    (let [terrain (get-in view [:terrain coord])
-          unit (get-in view [:units coord])
-          building (get-in view [:buildings coord])
-          castle (get-in view [:castles coord])
-          controller (get-in view [:control coord])
-          domain (get-in view [:domains coord])]
-      (str (if (contains? (:woods view) coord) "Woods" (str/capitalize (name terrain)))
-           (when castle
-             (str "  -  " (str/capitalize (name (:owner castle))) " castle"
-                  (when (:ruin? castle) " (ruin)")))
-           (when building
-             (str "  -  " (building-label (:kind building))
-                  (if-let [o (:owner building)] (str " held by " (name o)) " (contested)")
-                  (tally (:forces building))))
-           (when unit (str "  -  " (name (:owner unit)) " unit"))
-           (cond
-             domain (str "  -  " (name (:owner domain)) " domain of " (:size domain)
-                         ", garrison " (:garrison domain))
-             (and controller (not unit) (not building)) (str "  -  " (name controller) " land"))))))
-
 (defn- message [view]
   (view/status-message view))
 
@@ -150,13 +120,6 @@
   [[:hud {:key [k :button] :name name :visible? (not overlay?)}]
    [:hud {:key [k :label] :name label-name :visible? (not overlay?) :text text}]])
 
-(defn- tile-entries
-  "The hover label, on a panel while it has something to say."
-  [view ui]
-  (let [text (tile-info view (:hover ui))]
-    [[:hud {:key :tile-panel :name "TilePanel" :visible? (not (str/blank? text))}]
-     [:hud {:key :tile :name "HUDTile" :text text}]]))
-
 (defn- hud [view ui]
   (let [winner (:winner view)
         options (:options @state/app)
@@ -176,7 +139,6 @@
        [:hud {:key :message :name "HUDMessage" :text (message view)}]
        [:hud {:key :help :name "HUDHelp"
               :text "Click place   WASD / drag / two fingers scroll   Wheel zoom   C centre\nN new game   2 3 4 players   H hot-seat"}]]
-      (tile-entries view ui)
       (button :end-turn "EndTurnButton" "HUDEndTurn" "End turn  (E)" overlay?)
       [[:hud {:key :overlay :name "GameOverOverlay" :visible? overlay?}]
        [:hud {:key :game-over :name "HUDGameOver" :text "Game over  -  press N for a new map"

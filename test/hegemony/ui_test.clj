@@ -1,6 +1,7 @@
 (ns hegemony.ui-test
   (:require [clojure.test :refer [deftest is]]
             [hegemony.ui :as ui]
+            [hegemony.upbge.tooltip :as tooltip]
             [hegemony.upbge.models :as models]))
 
 (def ^:private view
@@ -17,19 +18,9 @@
   (is (not (contains? (prefabs-at [5 5]) "P-frost")))
   (is (contains? (models/prefabs) "P-frost")))
 
-(deftest building-hover-shows-the-tally
-  (let [v {:terrain {[5 5] :field} :woods #{}
-           :buildings {[5 5] {:kind :farm :owner :red :forces {:red 3 :blue 2}}
-                       [6 6] {:kind :mine :owner nil :forces {:red 2 :blue 2}}
-                       [7 7] {:kind :lumber-mill :owner nil :forces {}}}}
-        info #(#'ui/tile-info (assoc-in v [:terrain %] :plain) %)]
-    (is (= "Field  -  Farm held by red  ·  red 3, blue 2" (#'ui/tile-info v [5 5])))
-    (is (= "Plain  -  Mine (contested)  ·  red 2, blue 2" (info [6 6])))
-    (is (= "Plain  -  Lumber mill (contested)" (info [7 7])))))
-
-(deftest hover-label-gets-a-panel-only-with-text
-  (let [v {:terrain {[5 5] :field} :woods #{} :buildings {}}
-        panel (fn [hover] (some (fn [[_ p]] (when (= "TilePanel" (:name p)) p))
-                                (#'ui/tile-entries v {:hover hover})))]
-    (is (true? (:visible? (panel [5 5]))))
-    (is (false? (:visible? (panel nil))))))
+(deftest tooltip-sits-beside-the-tile-and-stays-on-screen
+  ;; camera straight above the origin, default zoom, 16:9
+  (let [at #(tooltip/placement [0 0 10] [1 0 0 0 1 0 0 0 1] 22.0 [1600 900] [4.0 1.0] %)]
+    (is (= 4.55 (first (at [2 0]))) "to the right")
+    (is (= 6.45 (first (at [9 0]))) "flipped left at the right edge")
+    (is (> 6.2 (second (at [0 6]))) "kept inside the top")))

@@ -115,3 +115,41 @@
   (is (= ["4 / 120 points" "Income: 2 units per turn" "Cold: 3 units will freeze"]
          (:lines (hud/player-panel :red {:income 2 :points 4 :cold 3}
                                    {:mode :hotseat :target 120})))))
+
+;; --- hover tooltip ------------------------------------------------------------
+
+(def ^:private tip-view
+  {:terrain {[5 5] :field [6 6] :mountain [1 1] :plain [2 2] :plain [3 3] :plain}
+   :woods #{}
+   :buildings {[5 5] {:kind :farm :owner :red :forces {:red 3 :blue 2}}
+               [6 6] {:kind :mine :owner nil :forces {}}}
+   :units {[2 2] {:owner :blue :cold? true}}
+   :castles {[3 3] {:owner :red :ruin? false}}})
+
+(deftest tooltip-lines-for-what-is-under-the-pointer
+  (is (= ["Farm held by red" "red 3  ·  blue 2"] (hud/tip-lines tip-view [5 5])))
+  (is (= ["Mine (contested)"] (hud/tip-lines tip-view [6 6])))
+  (is (= ["Blue unit" "will freeze when winter ends"] (hud/tip-lines tip-view [2 2])))
+  (is (= ["Red castle"] (hud/tip-lines tip-view [3 3])))
+  (is (nil? (hud/tip-lines tip-view [1 1])) "bare land: no tooltip")
+  (is (nil? (hud/tip-lines tip-view nil))))
+
+(deftest tooltip-panel-fits-its-text
+  (let [[w1 h1] (hud/tip-size ["Mine (contested)"])
+        [w2 h2] (hud/tip-size ["Farm held by red" "red 3  ·  blue 2"])]
+    (is (< h1 h2))
+    (is (< w1 (first (hud/tip-size ["Lumber mill held by yellow"]))))
+    (is (pos? w2))))
+
+(deftest tooltip-fades-in-and-out
+  (is (< 0.0 (hud/fade 0.0 1.0 0.05) 1.0) "partway in after one frame")
+  (is (= 1.0 (hud/fade 0.9 1.0 0.5)) "never overshoots")
+  (is (= 0.0 (hud/fade 0.1 0.0 0.5)))
+  (is (> 0.3 (hud/fade 0.0 1.0 0.016)) "takes a few frames, not one"))
+
+(deftest points-map-into-camera-space
+  ;; a camera at [0 0 10] looking straight down, unrotated
+  (is (= [2.0 3.0 -10.0] (mapv double (hud/to-camera [0 0 10] [1 0 0 0 1 0 0 0 1] [2 3 0]))))
+  ;; turned a quarter about z: world +x is camera -y
+  (is (= [0.0 -1.0 -10.0] (mapv #(/ (Math/round (* 1e6 %)) 1e6)
+                                (hud/to-camera [0 0 10] [0 -1 0 1 0 0 0 0 1] [1 0 0])))))

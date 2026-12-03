@@ -28,6 +28,11 @@
 
 (def ^:private ghost #{:ghost-red :ghost-blue :ghost-green :ghost-yellow})
 
+(def ^:private tip
+  "Tooltip materials: emissive, with alpha read from the object's colour so
+  the tooltip can fade without recompiling its shader."
+  #{:tip-text :tip-panel})
+
 (defn material-name [k] (str "H-" (name k)))
 
 (defn material
@@ -45,7 +50,18 @@
           (when (some #(= "surface_render_method" (:name %)) (b/props mat))
             (b/set! mat "surface_render_method" "BLENDED"))
           (b/set! mat "use_backface_culling" true))
+        (when (tip k)
+          (b/set! mat "surface_render_method" "BLENDED"))
         (cond
+          (tip k)
+          (let [nt (nodes/tree mat)
+                params (nodes/object-params! nt)]
+            (nodes/set-input! bsdf "Base Color" [0 0 0 1])
+            (nodes/set-input! bsdf "Emission Color" color)
+            (nodes/set-input! bsdf "Emission Strength" 1.0)
+            (nodes/set-input! bsdf "Roughness" 1.0)
+            (nodes/set-input! bsdf "Specular IOR Level" 0.0)
+            (b/call (b/get nt "links") "new" {:output (:a params) :input (nodes/socket bsdf :in "Alpha")}))
           (ghost k)
           (do (nodes/set-input! bsdf "Base Color" color)
               (nodes/set-input! bsdf "Emission Color" color)
@@ -239,8 +255,9 @@
      "HUDAI" [:label [-10.75 -5.15 -10] 0.34 :hud-accent]
      "HUDMessage" [:label [0 -4.45 -10] 0.4 :hud-accent]
      "HUDHelp" [:label [-10.75 -5.75 -10] 0.3 :hud-text]
-     "TilePanel" [:panel [6.55 -3.72 -10.2] [8.6 0.62] :hud-panel]
-     "HUDTile" [:label [10.6 -3.75 -10] 0.36 :hud-text]
+     ;; hover tooltip: moved, sized and faded each frame by upbge.tooltip
+     "TipPanel" [:panel [0 0 -10.2] [1 1] :tip-panel]
+     "HUDTip" [:label [0 0 -10] hud/tip-text-size :tip-text]
      "EndTurnButton" [:panel [9.2 -5.38 -10] [3.4 0.8] :hud-panel]
      "HUDEndTurn" [:label [9.2 -5.45 -9.8] 0.38 :hud-text]
      ;; overlays
@@ -269,10 +286,11 @@
                             "P-ghost-farm-green" "P-ghost-mine-green" "P-ghost-lumber-mill-green"
                             "P-ghost-farm-blue" "P-ghost-mine-blue" "P-ghost-lumber-mill-blue"
                             "P-ghost-farm-yellow" "P-ghost-mine-yellow" "P-ghost-lumber-mill-yellow"
-                            "P-tile-plain" "P-deco-plain" "P-deco-field" "P-deco-forest" "P-deco-mountain"])
+                            "P-tile-plain" "P-deco-plain" "P-deco-field" "P-deco-forest" "P-deco-mountain"
+                            "HUDTile" "TilePanel"])
 
 (def ^:private align-of
-  (merge {"HUDHelp" "LEFT" "HUDAI" "LEFT" "HUDTile" "RIGHT"}
+  (merge {"HUDHelp" "LEFT" "HUDAI" "LEFT"}
          (into {} (for [t ["Red" "Green" "Blue" "Yellow"] n ["Title" "Buffs"]]
                     [(str "HUD" t n) "LEFT"]))))
 
@@ -282,7 +300,7 @@
 (def ^:private hidden-at-start
   "Everything but red's banner and panel starts hidden; the UI shows the
   seats in play."
-  (into #{"GameOverOverlay" "HUDGameOver" "HUDWinner" "TilePanel"}
+  (into #{"GameOverOverlay" "HUDGameOver" "HUDWinner" "TipPanel" "HUDTip"}
         (for [t ["Green" "Blue" "Yellow"]
               n [(str "TurnBanner" t) (str t "Panel") (str t "ActiveBar")
                  (str "HUD" t "Title") (str "HUD" t "Buffs")]]

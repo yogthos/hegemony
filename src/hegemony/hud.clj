@@ -123,3 +123,60 @@
       [0 0]
       [(cond (< nx m) -1 (> nx (- 1 m)) 1 :else 0)
        (cond (< ny m) 1 (> ny (- 1 m)) -1 :else 0)])))
+
+;; --- hover tooltip -------------------------------------------------------------
+
+(def ^:private seat-order [:red :green :blue :yellow])
+(def ^:private building-names {:farm "Farm" :mine "Mine" :lumber-mill "Lumber mill"})
+
+(defn tip-lines
+  "Lines for the tooltip over `coord`, or nil when there is nothing to say
+  (bare land, or no tile under the pointer)."
+  [view coord]
+  (when coord
+    (let [{:keys [kind owner forces] :as b} (get-in view [:buildings coord])
+          castle (get-in view [:castles coord])
+          unit (get-in view [:units coord])
+          domain (get-in view [:domains coord])
+          land (get-in view [:control coord])
+          cap #(str/capitalize (name %))]
+      (not-empty
+        (cond-> []
+          b (conj (str (building-names kind) (if owner (str " held by " (name owner)) " (contested)")))
+          (and b (seq forces))
+          (conj (str/join "  ·  " (for [[p f] (sort-by (fn [[p f]] [(- f) (.indexOf seat-order p)]) forces)]
+                                    (str (name p) " " f))))
+          castle (conj (str (cap (:owner castle)) " castle" (when (:ruin? castle) " (ruin)")))
+          unit (conj (str (cap (:owner unit)) " unit"))
+          (:cold? unit) (conj "will freeze when winter ends")
+          domain (conj (str (cap (:owner domain)) " domain  ·  " (:size domain) " tiles, garrison "
+                            (:garrison domain)))
+          (and land (not domain) (not unit) (not b) (not castle)) (conj (str (cap land) " land")))))))
+
+(def tip-text-size
+  "Font size of the tooltip label, in HUD units."
+  0.32)
+
+(defn tip-size
+  "[width height] of the panel behind `lines`, in HUD units."
+  [lines]
+  (let [chars (reduce max 0 (map count lines))]
+    [(+ 0.7 (* chars 0.55 tip-text-size))
+     (+ 0.34 (* (count lines) 1.45 tip-text-size))]))
+
+(defn fade
+  "Alpha `a` moved toward `target` over a frame of `dt` seconds: about a
+  sixth of a second from nothing to full."
+  [a target dt]
+  (let [step (* 6.5 dt)]
+    (if (< a target) (min target (+ a step)) (max target (- a step)))))
+
+(defn to-camera
+  "World point `p` in the frame of a camera at `pos` with row-major
+  orientation `r` (columns are the camera's axes in world space)."
+  [pos r p]
+  (let [[a b c d e f g h i] r
+        [x y z] (mapv - p pos)]
+    [(+ (* a x) (* d y) (* g z))
+     (+ (* b x) (* e y) (* h z))
+     (+ (* c x) (* f y) (* i z))]))
