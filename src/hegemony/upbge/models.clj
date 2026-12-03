@@ -142,11 +142,12 @@
   (lathe [[0.05 0] [0.0 0.13]] 4 {:band-mats [:grass-tuft] :jitter 0.6 :seed seed :phase seed}))
 
 (defn broadleaf
-  "A round-crowned tree, `h` tall."
-  [h seed]
+  "A round-crowned tree, `h` tall. A `:leaf-bloom` crown blossoms in spring;
+  the default stays green."
+  [h seed & [crown]]
   (merge-parts
     (lathe [[0.05 0] [0.035 (* 0.45 h)]] 5 {:band-mats [:trunk]})
-    (translate (ball (* 0.3 h) 7 4 :leaf-light {:jitter 0.3 :seed seed :phase seed})
+    (translate (ball (* 0.3 h) 7 4 (or crown :leaf-light) {:jitter 0.3 :seed seed :phase seed})
                [0 0 (* 0.38 h)])))
 
 (defn bush [r seed]
@@ -167,10 +168,10 @@
         (translate (bush 0.09 25) [0.26 -0.22 0]))
     2 (merge-parts
         (translate (broadleaf 0.6 31) [-0.12 0.1 0])
-        (translate (broadleaf 0.45 33) [0.2 -0.15 0])
+        (translate (broadleaf 0.45 33 :leaf-bloom) [0.2 -0.15 0])
         (translate (tuft 35) [-0.25 -0.25 0]))
     3 (merge-parts
-        (translate (broadleaf 0.66 41) [0.1 0.12 0])
+        (translate (broadleaf 0.66 41 :leaf-bloom) [0.1 0.12 0])
         (translate (pine 0.44 43) [-0.22 -0.1 0])
         (translate (pine 0.32 45) [0.2 -0.25 0])
         (translate (bush 0.08 47) [-0.18 0.27 0]))))
@@ -328,19 +329,19 @@
 
 (def seasonal-mats
   "Per season, the materials that take another colour. Shapes stay the same."
-  {:spring {:leaf-light :blossom}
+  {:spring {:leaf-bloom :blossom}
    :summer {:meadow :meadow-summer :meadow-light :meadow-summer-light :meadow-deep :meadow-summer-deep
             :flower-blue :flower :flower-pink :flower :grass-tuft :tuft-summer}
    :autumn {:meadow :meadow-autumn :meadow-light :meadow-autumn-light :meadow-deep :meadow-autumn-deep
             :forest-floor :floor-autumn :forest-floor-light :floor-autumn-light
             :wheat-soil :wheat :grass-tuft :tuft-autumn
             :flower :leaf-orange :flower-blue :leaf-red :flower-pink :leaf-orange
-            :leaf-light :leaf-orange :leaf :leaf-rust}
+            :leaf-light :leaf-orange :leaf-bloom :leaf-red :leaf :leaf-rust}
    :winter {:meadow :snow :meadow-light :snow-warm :meadow-deep :snow-blue
             :forest-floor :snow-blue :forest-floor-light :snow
             :wheat-soil :snow-warm :stone :snow-blue
             :grass-tuft :snow :flower :snow :flower-blue :snow :flower-pink :snow
-            :leaf-light :bare-crown :leaf :snow}})
+            :leaf-light :bare-crown :leaf-bloom :bare-crown :leaf :snow}})
 
 (defn in-season
   "`part` recoloured for `season`."
@@ -399,7 +400,7 @@
    :dirt [0.58 0.32 0.16] :cliff [0.42 0.38 0.55]
   
    :grass-tuft [0.70 0.82 0.30] :flower [0.98 0.85 0.30] :flower-blue [0.55 0.70 1.0]
-   :flower-pink [0.98 0.55 0.70] :leaf-light [0.36 0.66 0.26]
+   :flower-pink [0.98 0.55 0.70] :leaf-light [0.36 0.66 0.26] :leaf-bloom [0.36 0.66 0.26]
    ;; seasons
    :blossom [0.98 0.62 0.78]
    :meadow-summer [0.40 0.70 0.16] :meadow-summer-light [0.48 0.74 0.18] :meadow-summer-deep [0.34 0.64 0.15]

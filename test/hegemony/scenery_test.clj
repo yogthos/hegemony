@@ -52,3 +52,11 @@
     (is (not= (:mats (p "P-tile-plain-0-spring")) (:mats (p "P-tile-plain-0-winter"))))
     (is (= (:verts (p "P-deco-woods-0-spring")) (:verts (p "P-deco-woods-0-autumn"))) "same shapes")
     (is (some #{:snow} (:mats (p "P-deco-woods-0-winter"))) "snow on the pines")))
+
+(deftest every-woods-clump-has-green-canopy
+  (let [p (models/prefabs)
+        green #{:leaf :leaf-light :leaf-dark}
+        clumps (fn [season] (for [i (range 4)] (set (:mats (p (str "P-deco-woods-" i "-" (name season)))))))]
+    (is (every? #(some green %) (clumps :spring)) "blossom is an accent, not the whole clump")
+    (is (some #(contains? % :blossom) (clumps :spring)))
+    (is (not-any? #(contains? % :blossom) (mapcat clumps [:summer :autumn :winter])))))
