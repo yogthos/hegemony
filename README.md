@@ -2,6 +2,8 @@
 
 Hegemony is a territory-control tactics game for two to four players, written in Jolt/Clojure and rendered with UPBGE in a bright, low-poly miniature style. Players place units, surround enemy groups like in Go, and close off domains around castles, farms, mines and lumber mills, after Klaus Teuber's *Domaine*.
 
+![Hegemony screenshot](img/hegemony.png)
+
 ## Rules
 
 - **Seats.** Red, green, blue and yellow each start on one side of the board, with a castle and one unit beside it. Two players use red and blue (opposite sides); three add green. Turns go round in that order from a first player picked by the seed.
