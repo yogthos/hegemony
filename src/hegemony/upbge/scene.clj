@@ -206,6 +206,9 @@
   (let [eevee (b/get (b/root) "eevee")
         view (b/get (b/root) "view_settings")]
     (b/set! eevee "taa_samples" 4)
+    ;; reprojection blends the previous frame in: changed HUD text shows the
+    ;; old and new strings on top of each other for a while
+    (b/set! eevee "use_taa_reprojection" false)
     (b/set! eevee "use_raytracing" false)
     (b/set! eevee "use_fast_gi" false)
     ;; UPBGE's PCF shadow filter: smooth soft shadows without per-frame grain
