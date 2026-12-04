@@ -1,6 +1,9 @@
 (ns hegemony.hud-test
   (:require [clojure.test :refer [deftest is testing]]
-            [hegemony.hud :as hud]))
+            [hegemony.hud :as hud]
+            [hegemony.rules.board]
+            [hegemony.rules.game]
+            [hegemony.rules.view]))
 
 (def ai-options {:mode :ai :human-color :red :ai-color :blue})
 
@@ -152,6 +155,32 @@
   (is (nil? (hud/tip-lines tip-view [1 1])) "bare land: no tooltip")
   (is (nil? (hud/tip-lines tip-view nil))))
 
+(def ^:private seasonal-tip-view
+  (assoc tip-view
+         :buildings (assoc (:buildings tip-view) [7 7] {:kind :lumber-mill :owner nil :forces {}})
+         :season-rules :both :winter-supply? true
+         :yields {:farm {:autumn 2} :mine {:summer 1} :lumber-mill {:winter 1}}
+         :scoring {:building 3 :monopoly 5 :monopoly-size 2}))
+
+(deftest tooltip-says-what-a-building-gives
+  (is (= ["Farm held by red" "red 3  ·  blue 2" "3 points while held, +5 with a second farm"
+          "Autumn: +1 unit a turn, banks 2 a round"]
+         (hud/tip-lines seasonal-tip-view [5 5])))
+  (is (= ["Mine (contested)" "3 points while held, +5 with a second mine"
+          "Spring: units count double" "Summer: units count double, banks 1 a round"]
+         (hud/tip-lines seasonal-tip-view [6 6])))
+  (is (= ["Lumber mill (contested)" "3 points while held, +5 with a second lumber mill"
+          "Winter: +1 unit a turn, banks 1 a round" "Keeps groups beside it from freezing"]
+         (hud/tip-lines seasonal-tip-view [7 7])))
+  (testing "only what the season rules give"
+    (is (= ["Mine (contested)" "3 points while held, +5 with a second mine" "Summer: banks 1 a round"]
+           (hud/tip-lines (assoc seasonal-tip-view :season-rules :stores) [6 6])))
+    (is (= ["Mine (contested)" "3 points while held, +5 with a second mine"]
+           (hud/tip-lines (assoc seasonal-tip-view :season-rules :off) [6 6]))))
+  (testing "the view carries the scoring"
+    (is (= 3 (get-in (hegemony.rules.view/project (hegemony.rules.game/new-game hegemony.rules.board/default-config 1) :red)
+                     [:scoring :building])))))
+
 (deftest tooltip-says-woods-shelter-groups
   (let [v (assoc tip-view :woods #{[1 1] [2 2]} :woods-shelter :group)]
     (is (= ["Woods  ·  keeps a group in it warm"] (hud/tip-lines v [1 1])))
@@ -167,7 +196,9 @@
     (is (pos? w2))
     ;; measured on screen: 34 characters of tooltip text span about 3.8 units
     (is (< 3.9 (first (hud/tip-size ["Woods  ·  keeps a group in it warm"])) 5.2)
-        "hugs its text with a margin")))
+        "hugs its text with a margin")
+    ;; measured: four lines of tooltip text span about 1.3 units
+    (is (< 1.3 (second (hud/tip-size ["a" "b" "c" "d"])) 1.9) "and its lines")))
 
 (deftest tooltip-fades-in-and-out
   (is (< 0.0 (hud/fade 0.0 1.0 0.05) 1.0) "partway in after one frame")

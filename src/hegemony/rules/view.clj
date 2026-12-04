@@ -1,6 +1,7 @@
 (ns hegemony.rules.view
   "What a player sees: the whole board, plus their own building details."
   (:require [clojure.string :as str]
+            [hegemony.rules.board :as board]
             [hegemony.rules.game :as game]))
 
 (defn project [state player]
@@ -66,6 +67,7 @@
                :armed? (boolean (get-in state [:armed player]))
                :income (game/income state player)}
      :victory-points (game/victory-points state)
+     :scoring (merge (:scoring board/default-config) (get-in state [:config :scoring]))
      :winner (:winner state)
      :victory (:victory state)}))
 

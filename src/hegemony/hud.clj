@@ -158,6 +158,36 @@
 (def ^:private seat-order [:red :green :blue :yellow])
 (def ^:private building-names {:farm "Farm" :mine "Mine" :lumber-mill "Lumber mill"})
 
+(def ^:private harvest-gifts
+  "What holding a building gives through the seasons with harvest rules
+  (mirrors game/income and game/armed)."
+  {:farm {:autumn "+1 unit a turn"}
+   :mine {:spring "units count double" :summer "units count double"}
+   :lumber-mill {:winter "+1 unit a turn"}})
+
+(def ^:private season-names [[:spring "Spring"] [:summer "Summer"] [:autumn "Autumn"] [:winter "Winter"]])
+
+(defn- building-gifts
+  "Tooltip lines on what a building of `kind` is worth and gives."
+  [{:keys [scoring season-rules yields winter-supply?]} kind]
+  (let [{:keys [building monopoly monopoly-size]} scoring
+        rules (or season-rules :off)
+        kind-name (str/lower-case (building-names kind))]
+    (cond-> []
+      building (conj (str building " points while held"
+                          (when monopoly
+                            (str ", +" monopoly " with "
+                                 (if (= 2 monopoly-size) "a second " (str monopoly-size " of each "))
+                                 kind-name))))
+      (not= :off rules)
+      (into (for [[season label] season-names
+                  :let [gift (when (not= :stores rules) (get-in harvest-gifts [kind season]))
+                        bank (when (not= :harvest rules) (get-in yields [kind season]))
+                        parts (cond-> [] gift (conj gift) (and bank (pos? bank)) (conj (str "banks " bank " a round")))]
+                  :when (seq parts)]
+              (str label ": " (str/join ", " parts))))
+      (and winter-supply? (= :lumber-mill kind)) (conj "Keeps groups beside it from freezing"))))
+
 (defn tip-lines
   "Lines for the tooltip over `coord`, or nil when there is nothing to say
   (bare land, or no tile under the pointer)."
@@ -175,6 +205,7 @@
           (and b (seq forces))
           (conj (str/join "  ·  " (for [[p f] (sort-by (fn [[p f]] [(- f) (.indexOf seat-order p)]) forces)]
                                     (str (name p) " " f))))
+          b (into (building-gifts view kind))
           castle (conj (str (cap (:owner castle)) " castle" (when (:ruin? castle) " (ruin)")))
           unit (conj (str (cap (:owner unit)) " unit"))
           (:cold? unit) (conj "will freeze when winter ends")
@@ -193,7 +224,7 @@
   [lines]
   (let [chars (reduce max 0 (map count lines))]
     [(+ 0.7 (* chars 0.38 tip-text-size))
-     (+ 0.34 (* (count lines) 1.45 tip-text-size))]))
+     (+ 0.4 (* (count lines) 1.1 tip-text-size))]))
 
 (defn fade
   "Alpha `a` moved toward `target` over a frame of `dt` seconds: about a

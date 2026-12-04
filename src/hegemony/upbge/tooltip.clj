@@ -23,21 +23,50 @@
      (+ (* d x) (* e y) (* f z))
      (+ (* g x) (* h y) (* i z))]))
 
+(defn- clear-of
+  "Move a panel centred at y (half-height hh, centre x, half-width hw)
+  above or below each `[cx cy w h]` blocker it overlaps: the nearer side
+  that stays within ±lim, with a small gap."
+  [x y hw hh blockers gap lim]
+  (reduce (fn [y [bx by bw bh]]
+            (if (and (< (Math/abs (- x bx)) (+ hw (/ bw 2.0)))
+                     (< (Math/abs (- y by)) (+ hh (/ bh 2.0))))
+              (let [sides (sort-by #(Math/abs (- % y))
+                                   [(+ by (/ bh 2.0) hh gap) (- by (/ bh 2.0) hh gap)])]
+                (or (first (filter #(<= (Math/abs %) lim) sides)) (first sides)))
+              y))
+          y blockers))
+
 (defn placement
   "Camera-space centre [x y] for a panel of HUD size `[w h]` beside tile
   `coord`: to its right on screen, or its left when that would run off the
-  edge; kept inside the view vertically."
-  [camera-pos r ortho [width height] [w h] [tx ty]]
-  (let [k (/ ortho scene/camera-ortho)
-        hw (/ ortho 2.0)
-        hh (/ ortho 2.0 (/ (double width) height))
-        [lx ly] (hud/to-camera camera-pos r [tx ty 0.45])
-        gap (* k (+ 0.55 (/ w 2.0)))
-        right (+ lx gap)
-        x (if (> (+ right (* k (/ w 2.0))) (- hw (* 0.2 k))) (- lx gap) right)
-        y (let [lim (- hh (* k (+ 0.2 (/ h 2.0))))]
-            (max (- lim) (min lim (+ ly (* 0.35 k)))))]
-    [x y]))
+  edge; moved off any `blockers` (camera-space [cx cy w h] of HUD panels in
+  view) and kept inside the view vertically."
+  ([camera-pos r ortho canvas size coord]
+   (placement camera-pos r ortho canvas size coord []))
+  ([camera-pos r ortho [width height] [w h] [tx ty] blockers]
+   (let [k (/ ortho scene/camera-ortho)
+         hw (/ ortho 2.0)
+         hh (/ ortho 2.0 (/ (double width) height))
+         [lx ly] (hud/to-camera camera-pos r [tx ty 0.45])
+         gap (* k (+ 0.55 (/ w 2.0)))
+         right (+ lx gap)
+         x (if (> (+ right (* k (/ w 2.0))) (- hw (* 0.2 k))) (- lx gap) right)
+         lim (- hh (* k (+ 0.2 (/ h 2.0))))
+         clamp #(max (- lim) (min lim %))
+         y (clamp (+ ly (* 0.35 k)))
+         y' (clamp (clear-of x y (* k (/ w 2.0)) (* k (/ h 2.0)) blockers (* k 0.15) lim))]
+     [x y'])))
+
+(defn- blockers
+  "Camera-space rectangles of the HUD panels now showing."
+  [k]
+  (for [[name [kind [bx by] size]] scene/hud-layout
+        :when (and (= :panel kind) (re-find #"(Panel|Button)$" name) (not= name panel-name))
+        :let [[w h] size
+              obj (bge/object name)]
+        :when (and obj (pos? (first (bge/scale obj))))]
+    [(* k bx) (* k by) (* k (+ w 0.1)) (* k (+ h 0.1))]))
 
 (defn- frame
   "What the tooltip objects should look like this frame: world positions,
@@ -50,12 +79,13 @@
           ortho (:ortho @input/camera)
           canvas (bge/canvas-size)
           [w h :as size] (hud/tip-size lines)
-          [x y] (placement pos r ortho canvas size coord)
           k (/ ortho scene/camera-ortho)
+          [x y] (placement pos r ortho canvas size coord (blockers k))
           at (fn [z] (mapv + pos (times r [x y (* k z)])))
           sx (/ 1.0 ortho)
           sy (/ (/ (double (first canvas)) (second canvas)) ortho)]
-      {:panel-at (at -10.2) :text-at (at -10.0)
+      ;; in front of the HUD (its panels sit at -10.2, its text at -10)
+      {:panel-at (at -9.7) :text-at (at -9.5)
        :panel-scale [(* k w) (* k h) k] :text-scale [k k k]
        :alpha alpha
        :rect [(+ 0.5 (* sx (- x (* k (/ w 2.0))))) (+ 0.5 (* sy (- y (* k (/ h 2.0)))))
