@@ -34,8 +34,9 @@
    ;; resource sites of each kind per seat: the first near its castle, the
    ;; rest out in contested land
    :sites {:field 2 :forest 2 :mountain 2}
-   ;; scenery: clumps of trees on plain land, `size` tiles each
-   :woods {:clumps 9 :size [3 8]}
+   ;; woods: a grove around every lumber mill, plus `clumps` clumps of
+   ;; `size` tiles, each repeated every quarter turn
+   :woods {:clumps 2 :size [3 7]}
    ;; sites keep this many plain tiles between them (Chebyshev distance - 1)
    :site-gap 2
    ;; home sites lie within this many steps of the castle; contested ones
@@ -55,12 +56,11 @@
    ;; to its season (farms feed at harvest, mills give firewood in winter,
    ;; mines arm in spring and summer); :stores banks `yields` points per
    ;; building held through a round of its season; :both does both; :off
-   ;; is all-year buffs. When winter ends, groups touching neither their
-   ;; castle nor a held building of a `winter-supply` kind freeze, and the
-   ;; player behind opens the new year
+   ;; is all-year buffs. With `winter-supply` on, groups not touching their
+   ;; castle freeze when winter ends, and the player behind opens the new year
    :seasons {:rules :both :length 3
              :yields {:farm {:autumn 2} :mine {:summer 1} :lumber-mill {:winter 1}}
-             :winter-supply #{:lumber-mill}
+             :winter-supply true
              ;; a unit standing in woods keeps its group warm through the
              ;; freeze (:unit shelters only itself, :off not at all);
              ;; self-play: the group form saved most units at no cost to balance
@@ -170,19 +170,27 @@
     (into {} (map (fn [c] [c (get sites c :plain)])) (coords board))))
 
 (defn- woods-for
-  "Clumps of decorative woods on plain land, clear of castles and of the
-  tiles around buildings. Scenery only: the rules never look at them."
+  "Woods on plain land: a grove on the open tiles beside every lumber mill,
+  and clumps clear of castles and of the tiles around farms and mines.
+  Each clump repeats every quarter turn, so every seat gets the same."
   [board config seed]
   (let [{:keys [clumps size]} (:woods config)
         [lo hi] size
         terrain (:terrain board)
         site? #(some? (building-for (terrain %)))
+        clearing? #(#{:field :mountain} (terrain %))
         reserved (start-area board (:starts config))
         open? (fn [c] (and (not (reserved c)) (not (site? c))
-                           (not-any? site? (neighbors board c))))
-        cells (filter open? (random/shuffled seed (coords board)))
-        rolls (random/uniform-floats (+ 7 seed) (* clumps (inc hi)))]
-    (loop [woods #{} seeds cells k 0]
+                           (not-any? clearing? (neighbors board c))))
+        groves (set (for [c (coords board)
+                          :when (= :forest (terrain c))
+                          n (neighbors board c)
+                          :when (open? n)]
+                      n))
+        cells (filter #(and (open? %) (not (groves %))) (random/shuffled seed (coords board)))
+        rolls (random/uniform-floats (+ 7 seed) (* clumps (inc hi)))
+        orbit #(mapcat (fn [c] (rotations board c)) %)]
+    (loop [woods groves seeds cells k 0]
       (if (or (>= k clumps) (empty? seeds))
         woods
         (let [target (+ lo (long (* (- (inc hi) lo) (nth rolls (* k (inc hi))))))
@@ -196,8 +204,9 @@
                           clump
                           (recur (conj clump (nth frontier (long (* (count frontier)
                                                                      (nth rolls (+ i (* k (inc hi))))))))
-                                 (inc i)))))]
-          (recur (into woods clump) (remove (into woods clump) (rest seeds)) (inc k)))))))
+                                 (inc i)))))
+              grown (into woods (orbit clump))]
+          (recur grown (remove grown (rest seeds)) (inc k)))))))
 
 (defn valid-board? [board config]
   (let [starts (:starts config)

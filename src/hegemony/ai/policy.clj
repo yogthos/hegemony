@@ -140,8 +140,6 @@
             units (:units state)
             own? #(= player (get-in units [% :owner]))
             warm-tile? (fn [c] (or (= player (get-in state [:castles c]))
-                                   (and (= :lumber-mill (get-in state [:buildings c :kind]))
-                                        (= player (get-in state [:analysis :buildings c :owner])))
                                    (and (own? c) (not (cold c)))))
             ;; with woods sheltering groups, a unit placed in woods warms
             ;; every group it joins

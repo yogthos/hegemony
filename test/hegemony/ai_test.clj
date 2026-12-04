@@ -188,18 +188,18 @@
 (defn- wintry [opts]
   (let [s (scenario opts)]
     (game/settle (update-in s [:config :seasons] merge {:rules :both :length 2
-                                                        :winter-supply #{:lumber-mill}}))))
+                                                        :winter-supply true}))))
 
 (deftest cold-units-are-the-ones-winter-would-take
   (let [s (wintry {:units {[5 5] :red [10 9] :red [12 12] :blue} :buildings {[5 6] :farm [10 10] :lumber-mill}
                    :castles {[15 15] :red [3 3] :blue} :round 7})]
-    (is (= #{[5 5] [12 12]} (game/cold-units s)))
+    (is (= #{[5 5] [10 9] [12 12]} (game/cold-units s)) "a held mill is no shelter")
     (is (empty? (game/cold-units (assoc-in s [:config :seasons :winter-supply] nil))))))
 
 (deftest ai-brings-a-cold-group-in-before-the-thaw
-  ;; red's pair at [10 7]-[10 8] is one step from the mill's group at [10 9]
+  ;; red's pair at [10 7]-[11 7] is one step from the castle's group at [10 9]
   (let [s (wintry {:units {[10 9] :red [10 7] :red [11 7] :red [16 16] :blue [16 15] :blue}
-                   :buildings {[10 10] :lumber-mill} :castles {[2 2] :red [17 17] :blue}
+                   :castles {[10 10] :red [17 17] :blue}
                    :round 8})
         top (:action (first (policy/candidate-actions s)))]
     (is (= [:place [10 8]] top))

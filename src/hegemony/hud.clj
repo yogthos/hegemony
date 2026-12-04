@@ -63,8 +63,8 @@
     (let [parts (cond
                   (and winter-supply? (= :winter season))
                   [(if (= :group woods-shelter)
-                     "groups not beside your castle or a held mill, nor in woods, freeze when winter ends"
-                     "groups not beside your castle or a held mill freeze when winter ends")]
+                     "groups not beside your castle or in woods freeze when winter ends"
+                     "groups not beside your castle freeze when winter ends")]
                   :else
                   (cond-> []
                     (not= :stores season-rules) (conj (harvest-notes season))
@@ -169,7 +169,7 @@
 
 (defn- building-gifts
   "Tooltip lines on what a building of `kind` is worth and gives."
-  [{:keys [scoring season-rules yields winter-supply?]} kind]
+  [{:keys [scoring season-rules yields]} kind]
   (let [{:keys [building monopoly monopoly-size]} scoring
         rules (or season-rules :off)
         kind-name (str/lower-case (building-names kind))]
@@ -185,8 +185,7 @@
                         bank (when (not= :harvest rules) (get-in yields [kind season]))
                         parts (cond-> [] gift (conj gift) (and bank (pos? bank)) (conj (str "banks " bank " a round")))]
                   :when (seq parts)]
-              (str label ": " (str/join ", " parts))))
-      (and winter-supply? (= :lumber-mill kind)) (conj "Keeps groups beside it from freezing"))))
+              (str label ": " (str/join ", " parts)))))))
 
 (defn tip-lines
   "Lines for the tooltip over `coord`, or nil when there is nothing to say

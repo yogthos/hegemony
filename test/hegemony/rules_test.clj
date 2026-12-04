@@ -51,11 +51,15 @@
           woods (:woods b)
           castles (set (vals (:starts b)))]
       (is (= woods (:woods (board/generate-board config seed))) "the same seed, the same woods")
-      (is (<= 30 (count woods) 80) (str "a fair amount of woods: " (count woods)))
+      (is (<= 30 (count woods) 90) (str "a fair amount of woods: " (count woods)))
       (is (every? #(= :plain (terrain %)) woods) "only on plain land")
       (is (not-any? castles woods))
-      (is (not-any? (fn [c] (some #(building-for-site? terrain %) (board/neighbors b c))) woods)
-          "buildings keep a clearing")
+      (is (every? #(woods (board/rotate-quarter b %)) woods) "every seat sees the same woods")
+      (is (every? (fn [m] (<= 2 (count (filter woods (board/neighbors b m)))))
+                  (filter #(= :forest (terrain %)) (board/coords b)))
+          "every lumber mill stands in a grove")
+      (is (not-any? (fn [c] (some #(#{:field :mountain} (terrain %)) (board/neighbors b c))) woods)
+          "farms and mines keep a clearing")
       (is (> (count woods) (count (filter #(= 1 (count (filter woods (board/neighbors b %)))) woods)))
           "woods grow in clumps")))
   (testing "woods score like any plain tile"
@@ -542,11 +546,11 @@
 
 (defn- wintry [opts]
   (let [s (seasonal :both opts)]
-    (game/settle (assoc-in s [:config :seasons :winter-supply] #{:lumber-mill}))))
+    (game/settle (assoc-in s [:config :seasons :winter-supply] true))))
 
 (def ^:private winter-board
   {:units {[5 5] :red             ; holds a farm alone: no firewood
-           [10 9] :red [10 8] :red ; holds the mill
+           [10 9] :red [10 8] :red ; holds the mill: no shelter either
            [15 14] :red            ; beside its castle
            [2 17] :blue}           ; out in the cold
    :buildings {[5 6] :farm [10 10] :lumber-mill}
@@ -558,8 +562,8 @@
         after (game/end-turn s)]
     (is (= :winter (game/season s)))
     (is (= :spring (game/season after)))
-    (is (= #{[10 9] [10 8] [15 14]} (set (keys (:units after))))
-        "only groups touching a held mill or their castle get through")
+    (is (= #{[15 14]} (set (keys (:units after))))
+        "only groups touching their castle get through; a held mill is no shelter")
     (is (nil? (get-in after [:analysis :buildings [5 6] :owner])) "the farm is free again")))
 
 (deftest winter-freeze-waits-for-the-last-round
@@ -582,7 +586,7 @@
 (deftest view-shows-who-will-freeze
   (let [v (view/project (wintry (assoc winter-board :round 8)) :red)]
     (is (true? (:winter-supply? v)))
-    (is (= 1 (get-in v [:players :red :cold])))
+    (is (= 3 (get-in v [:players :red :cold])))
     (is (= 1 (get-in v [:players :blue :cold])))))
 
 (deftest view-marks-units-in-danger
@@ -590,7 +594,8 @@
         v (view/project s :red)]
     (is (true? (get-in v [:units [5 5] :cold?])) "the lone farm holder")
     (is (true? (get-in v [:units [2 17] :cold?])) "rival units too")
-    (is (not (get-in v [:units [10 9] :cold?])) "the mill keeps its group warm")
+    (is (true? (get-in v [:units [10 9] :cold?])) "a held mill is no shelter")
+    (is (not (get-in v [:units [15 14] :cold?])) "the castle keeps its group warm")
     (is (not-any? :cold? (vals (:units (view/project (assoc-in s [:turn :round] 6) :red))))
         "only in winter")))
 

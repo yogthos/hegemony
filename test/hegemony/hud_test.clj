@@ -120,12 +120,12 @@
                            :yields {:farm {:autumn 2}}}))))
 
 (deftest winter-note-names-the-woods
-  (is (= "Groups not beside your castle or a held mill, nor in woods, freeze when winter ends"
+  (is (= "Groups not beside your castle or in woods freeze when winter ends"
          (hud/season-note {:season :winter :season-rules :both :season-left 2 :winter-supply? true
                            :woods-shelter :group :yields {}}))))
 
 (deftest winter-note-warns-of-the-freeze
-  (is (= "Groups not beside your castle or a held mill freeze when winter ends"
+  (is (= "Groups not beside your castle freeze when winter ends"
          (hud/season-note {:season :winter :season-rules :both :season-left 2 :winter-supply? true
                            :yields {:lumber-mill {:winter 1}}})))
   (is (= "Lumber mills give +1 unit, lumber mills bank 1 a round"
@@ -170,7 +170,7 @@
           "Spring: units count double" "Summer: units count double, banks 1 a round"]
          (hud/tip-lines seasonal-tip-view [6 6])))
   (is (= ["Lumber mill (contested)" "3 points while held, +5 with a second lumber mill"
-          "Winter: +1 unit a turn, banks 1 a round" "Keeps groups beside it from freezing"]
+          "Winter: +1 unit a turn, banks 1 a round"]
          (hud/tip-lines seasonal-tip-view [7 7])))
   (testing "only what the season rules give"
     (is (= ["Mine (contested)" "3 points while held, +5 with a second mine" "Summer: banks 1 a round"]
