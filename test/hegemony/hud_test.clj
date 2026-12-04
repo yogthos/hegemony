@@ -116,6 +116,11 @@
          (hud/season-note {:season :autumn :season-rules :both :season-left 3
                            :yields {:farm {:autumn 2}}}))))
 
+(deftest winter-note-names-the-woods
+  (is (= "Groups not beside your castle or a held mill, nor in woods, freeze when winter ends"
+         (hud/season-note {:season :winter :season-rules :both :season-left 2 :winter-supply? true
+                           :woods-shelter :group :yields {}}))))
+
 (deftest winter-note-warns-of-the-freeze
   (is (= "Groups not beside your castle or a held mill freeze when winter ends"
          (hud/season-note {:season :winter :season-rules :both :season-left 2 :winter-supply? true
@@ -147,12 +152,22 @@
   (is (nil? (hud/tip-lines tip-view [1 1])) "bare land: no tooltip")
   (is (nil? (hud/tip-lines tip-view nil))))
 
+(deftest tooltip-says-woods-shelter-groups
+  (let [v (assoc tip-view :woods #{[1 1] [2 2]} :woods-shelter :group)]
+    (is (= ["Woods  ·  keeps a group in it warm"] (hud/tip-lines v [1 1])))
+    (is (= ["Blue unit" "will freeze when winter ends" "Woods  ·  keeps a group in it warm"]
+           (hud/tip-lines v [2 2])))
+    (is (nil? (hud/tip-lines (assoc v :woods-shelter :off) [1 1])) "plain decoration otherwise")))
+
 (deftest tooltip-panel-fits-its-text
   (let [[w1 h1] (hud/tip-size ["Mine (contested)"])
         [w2 h2] (hud/tip-size ["Farm held by red" "red 3  ·  blue 2"])]
     (is (< h1 h2))
     (is (< w1 (first (hud/tip-size ["Lumber mill held by yellow"]))))
-    (is (pos? w2))))
+    (is (pos? w2))
+    ;; measured on screen: 34 characters of tooltip text span about 3.8 units
+    (is (< 3.9 (first (hud/tip-size ["Woods  ·  keeps a group in it warm"])) 5.2)
+        "hugs its text with a margin")))
 
 (deftest tooltip-fades-in-and-out
   (is (< 0.0 (hud/fade 0.0 1.0 0.05) 1.0) "partway in after one frame")

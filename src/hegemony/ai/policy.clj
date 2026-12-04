@@ -143,6 +143,9 @@
                                    (and (= :lumber-mill (get-in state [:buildings c :kind]))
                                         (= player (get-in state [:analysis :buildings c :owner])))
                                    (and (own? c) (not (cold c)))))
+            ;; with woods sheltering groups, a unit placed in woods warms
+            ;; every group it joins
+            sheltering (if (= :group (game/woods-shelter state)) (get-in state [:board :woods] #{}) #{})
             groups (filter #(and (own? (first %)) (cold (first %))) (placement/all-groups units))
             group-of (into {} (for [g groups c g] [c g]))]
         (into {}
@@ -150,7 +153,7 @@
                     c (distinct (mapcat #(board/neighbors b %) g))
                     :when (free? state c)
                     :let [nbrs (board/neighbors b c)]
-                    :when (some warm-tile? nbrs)]
+                    :when (or (some warm-tile? nbrs) (sheltering c))]
                 [c (* w (count (into #{} (comp (keep group-of) cat) nbrs)))]))))))
 
 (defn- shape-of

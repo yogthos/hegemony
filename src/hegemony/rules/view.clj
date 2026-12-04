@@ -22,6 +22,7 @@
      :season-left (game/season-left state)
      :yields (game/season-yields state)
      :winter-supply? (boolean (game/rounds-to-thaw state))
+     :woods-shelter (game/woods-shelter state)
      :units (into {}
                   (map (fn [[c u]]
                          [c (cond-> (assoc u :armed? (boolean (get-in state [:armed (:owner u)])))

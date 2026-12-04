@@ -206,6 +206,15 @@
     (is (> (:score-mean (policy/evaluate (:state (game/place s [10 8])) :red))
            (:score-mean (policy/evaluate (:state (game/place s [5 5])) :red))))))
 
+(deftest ai-shelters-a-cold-group-in-the-woods
+  ;; red's pair at [10 7]-[11 7] is cut off; woods lie beside it at [12 7]
+  (let [s (-> (wintry {:units {[10 7] :red [11 7] :red [16 16] :blue [16 15] :blue}
+                       :castles {[2 2] :red [17 17] :blue} :round 8})
+              (assoc-in [:config :seasons :woods-shelter] :group)
+              (assoc-in [:board :woods] #{[12 7]})
+              game/settle)]
+    (is (= [:place [12 7]] (:action (first (policy/candidate-actions s)))))))
+
 (deftest ties-in-one-rotation-orbit-break-the-same-way
   ;; [17 19] and [19 2] share a rotation orbit: the tie key must still tell
   ;; them apart, and in each seat's own frame

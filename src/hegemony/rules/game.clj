@@ -245,16 +245,25 @@
       (recompute (update state :out (fnil into #{}) gone))
       state)))
 
+(defn woods-shelter
+  "How woods shelter units from the freeze: :unit (a unit standing in woods
+  gets through), :group (it keeps its whole group warm) or :off."
+  [state]
+  (or (:woods-shelter (season-config state)) :off))
+
 (defn- warmed?
   "Whether `group` gets through winter: it touches its owner's castle or a
-  building of a `warm` kind that its owner holds."
+  building of a `warm` kind that its owner holds, or, with woods sheltering
+  groups, one of its units stands in woods."
   [state warm group]
-  (let [owner (get-in state [:units (first group) :owner])]
-    (some (fn [c]
-            (or (= owner (get-in state [:castles c]))
-                (and (warm (get-in state [:buildings c :kind]))
-                     (= owner (get-in state [:analysis :buildings c :owner])))))
-          (mapcat #(board/neighbors (:board state) %) group))))
+  (let [owner (get-in state [:units (first group) :owner])
+        woods (get-in state [:board :woods] #{})]
+    (or (and (= :group (woods-shelter state)) (some woods group))
+        (some (fn [c]
+                (or (= owner (get-in state [:castles c]))
+                    (and (warm (get-in state [:buildings c :kind]))
+                         (= owner (get-in state [:analysis :buildings c :owner])))))
+              (mapcat #(board/neighbors (:board state) %) group)))))
 
 (defn rounds-to-thaw
   "Rounds left before winter's freeze, this one included, or nil when
@@ -271,11 +280,13 @@
 (defn cold-units
   "With `:winter-supply` set, the units winter would take if it ended now:
   every group cut off from its castle and from a held building of those
-  kinds."
+  kinds, less any the woods shelter."
   [state]
   (if-let [warm (and (rounds-to-thaw state) (not-empty (:winter-supply (season-config state))))]
-    (into #{} (comp (remove #(warmed? state warm %)) cat)
-          (placement/all-groups (:units state)))
+    (let [woods (get-in state [:board :woods] #{})]
+      (into #{} (comp (remove #(warmed? state warm %)) cat
+                      (remove #(and (= :unit (woods-shelter state)) (woods %))))
+            (placement/all-groups (:units state))))
     #{}))
 
 (defn- year-lead

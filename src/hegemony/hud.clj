@@ -57,12 +57,14 @@
 
 (defn season-note
   "What the season pays now (its length is in the turn banner)."
-  [{:keys [season season-rules season-left yields winter-supply?]}]
+  [{:keys [season season-rules season-left yields winter-supply? woods-shelter]}]
   (if (or (nil? season) (= :off season-rules))
     ""
     (let [parts (cond
                   (and winter-supply? (= :winter season))
-                  ["groups not beside your castle or a held mill freeze when winter ends"]
+                  [(if (= :group woods-shelter)
+                     "groups not beside your castle or a held mill, nor in woods, freeze when winter ends"
+                     "groups not beside your castle or a held mill freeze when winter ends")]
                   :else
                   (cond-> []
                     (not= :stores season-rules) (conj (harvest-notes season))
@@ -178,7 +180,9 @@
           (:cold? unit) (conj "will freeze when winter ends")
           domain (conj (str (cap (:owner domain)) " domain  ·  " (:size domain) " tiles, garrison "
                             (:garrison domain)))
-          (and land (not domain) (not unit) (not b) (not castle)) (conj (str (cap land) " land")))))))
+          (and land (not domain) (not unit) (not b) (not castle)) (conj (str (cap land) " land"))
+          (and (= :group (:woods-shelter view)) (contains? (:woods view) coord))
+          (conj "Woods  ·  keeps a group in it warm"))))))
 
 (def tip-text-size
   "Font size of the tooltip label, in HUD units."
@@ -188,7 +192,7 @@
   "[width height] of the panel behind `lines`, in HUD units."
   [lines]
   (let [chars (reduce max 0 (map count lines))]
-    [(+ 0.7 (* chars 0.55 tip-text-size))
+    [(+ 0.7 (* chars 0.38 tip-text-size))
      (+ 0.34 (* (count lines) 1.45 tip-text-size))]))
 
 (defn fade

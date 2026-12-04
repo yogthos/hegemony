@@ -60,7 +60,11 @@
    ;; player behind opens the new year
    :seasons {:rules :both :length 3
              :yields {:farm {:autumn 2} :mine {:summer 1} :lumber-mill {:winter 1}}
-             :winter-supply #{:lumber-mill}}
+             :winter-supply #{:lumber-mill}
+             ;; a unit standing in woods keeps its group warm through the
+             ;; freeze (:unit shelters only itself, :off not at all);
+             ;; self-play: the group form saved most units at no cost to balance
+             :woods-shelter :group}
    :max-rounds 100})
 
 (defn victory-points [config n]

@@ -22,7 +22,7 @@
         terrain-map (merge (zipmap coords (repeat terrain)) overrides)]
     (game/settle
       (assoc base
-             :board (assoc b :terrain terrain-map :initial-player :red)
+             :board (assoc b :terrain terrain-map :initial-player :red :woods #{})
              :units (into {} (map (fn [[c o]] [c {:owner o}])) units)
              :buildings (into {} (map (fn [[c k]] [c {:kind k}])) buildings)
              :castles (or castles {})
@@ -602,3 +602,28 @@
 (deftest view-breaks-down-points
   (let [s (scenario {:units {[5 5] :red [19 19] :blue} :buildings {[5 6] :farm}})]
     (is (= {:land 1 :buildings 3 :stores 0} (get-in (view/project s :blue) [:players :red :parts])))))
+
+(defn- sheltered [mode woods extra]
+  (game/settle (-> (wintry (assoc winter-board :round 8))
+                   (assoc-in [:config :seasons :woods-shelter] mode)
+                   (assoc-in [:board :woods] woods)
+                   (update :units merge (into {} (map (fn [[c o]] [c {:owner o}])) extra)))))
+
+(deftest woods-shelter-units-from-the-freeze
+  ;; blue [2 17] stands in woods, [2 16] beside it on open land
+  (testing "a unit in woods gets through winter; its group outside does not"
+    (let [s (sheltered :unit #{[2 17]} {[2 16] :blue})
+          after (game/end-turn s)]
+      (is (not (contains? (game/cold-units s) [2 17])))
+      (is (contains? (:units after) [2 17]))
+      (is (not (contains? (:units after) [2 16])))))
+  (testing "or one unit in woods keeps its whole group warm"
+    (let [after (game/end-turn (sheltered :group #{[2 17]} {[2 16] :blue}))]
+      (is (contains? (:units after) [2 17]))
+      (is (contains? (:units after) [2 16]))))
+  (testing "woods can give no shelter"
+    (is (not (contains? (:units (game/end-turn (sheltered :off #{[2 17]} {}))) [2 17])))))
+
+(deftest woods-shelter-groups-by-default
+  (is (= :group (game/woods-shelter (scenario {:units {[0 0] :red}}))))
+  (is (= :group (:woods-shelter (view/project (scenario {:units {[0 0] :red}}) :red)))))
