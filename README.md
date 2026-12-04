@@ -73,7 +73,7 @@ UPBGE scene calls must execute on the host thread. The public camera, build, bac
 
 ## HUD
 
-The HUD is a fixed overlay on a camera-parented root, so the map scrolls and zooms underneath it. The banner at the top shows whose turn it is in that player's colour, with the round and the units left to place. Each player has a panel listing their points and buffs (armament, farm income); the active player's panel has a coloured bar. The cursor takes the colour of the player to move. Zoom sets the running camera's orthographic scale (`bge/ortho!`), so wheel and pinch zoom smoothly, and rescales the HUD root to match.
+The HUD is a fixed overlay on a camera-parented root, so the map scrolls and zooms underneath it. Three framed blocks sit on a common margin: at the top left, whose turn it is, the round, season and units left, what the season pays, and the End turn button; at the top right, one row per seat with points towards the target, where they come from and any buffs; along the bottom left, the AI status and controls. A stripe in the player's colour marks the turn block and the active seat's row. The cursor takes the colour of the player to move. Zoom sets the running camera's orthographic scale (`bge/ortho!`), so wheel and pinch zoom smoothly, and rescales the HUD root to match.
 
 ## Controls
 

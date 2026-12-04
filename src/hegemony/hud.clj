@@ -24,10 +24,25 @@
               :else (str team "'S TURN"))
      ;; units left to place this turn
      :detail (str "Round " round "   ·   "
-                  (when-let [season (:season view)] (str (str/capitalize (name season)) "   ·   "))
+                  (when-let [season (:season view)]
+                    (str (str/capitalize (name season))
+                         (when-let [left (:season-left view)]
+                           (if (> left 1) (str ", " left " rounds left") ", last round"))
+                         "   ·   "))
                   (plural (or placements-remaining 0) "unit"))}))
 
-(def ^:private next-season {:spring :summer :summer :autumn :autumn :winter :winter :spring})
+(defn wrap
+  "Break `text` into lines of at most `width` characters, at spaces."
+  [text width]
+  (->> (str/split (str text) #" ")
+       (remove str/blank?)
+       (reduce (fn [lines w]
+                 (let [last-line (peek lines)]
+                   (if (and last-line (<= (+ (count last-line) 1 (count w)) width))
+                     (conj (pop lines) (str last-line " " w))
+                     (conj lines w))))
+               [])
+       (str/join "\n")))
 
 (def ^:private harvest-notes
   {:spring "mines arm their holders" :summer "mines arm their holders"
@@ -41,55 +56,63 @@
     (str (kind-names k) " bank " n " a round")))
 
 (defn season-note
-  "What the season pays now, and how long it lasts."
+  "What the season pays now (its length is in the turn banner)."
   [{:keys [season season-rules season-left yields winter-supply?]}]
   (if (or (nil? season) (= :off season-rules))
     ""
     (let [parts (cond
                   (and winter-supply? (= :winter season))
-                  ["groups not beside your castle or a held mill freeze when it ends"]
+                  ["groups not beside your castle or a held mill freeze when winter ends"]
                   :else
                   (cond-> []
                     (not= :stores season-rules) (conj (harvest-notes season))
                     (not= :harvest season-rules) (into (paying yields season))))
-          later (if (and season-left (> season-left 1))
-                  (str season-left " rounds left")
-                  (str "next: " (name (next-season season))))]
-      (str (str/capitalize (name season)) ": "
-           (if (seq parts) (str/join ", " parts) "nothing to bank")
-           "   ·   " later))))
+          text (if (seq parts) (str/join ", " parts) "nothing to bank")]
+      (str (str/upper-case (subs text 0 1)) (subs text 1)))))
 
 (def ^:private kind-plural {:farm "farms" :mine "mines" :lumber-mill "lumber mills"})
 
+(def panel-chars
+  "Characters that fit on a line of a player panel."
+  44)
+
+(defn- pack
+  "Lay `items` out on lines of at most `width` characters, joined by `sep`,
+  never splitting an item."
+  [items sep width]
+  (reduce (fn [lines item]
+            (let [last-line (peek lines)]
+              (if (and last-line (<= (+ (count last-line) (count sep) (count item)) width))
+                (conj (pop lines) (str last-line sep item))
+                (conj lines item))))
+          [] items))
+
 (defn player-panel
-  "Header and lines for one player's panel: points towards the target,
-  buffs, monopolies and supplies. Building counts are only present for the
-  viewer, so the armament hint shows on their own panel."
+  "Title, points towards the target and lines for one player's panel: where
+  the points come from, then buffs and supplies run together. Building
+  counts are only present for the viewer, so the armament hint shows on
+  their own panel."
   [player {:keys [armed? income points monopolies out? mines mills stores cold parts]}
    {:keys [mode human-color target] :as options}]
   (let [who (cond (not= :ai mode) ""
                   (= player human-color) "  (you)"
                   (contains? (ai-colors options) player) "  (AI)"
                   :else "")
-        buffs (cond-> []
-                armed? (conj "Armed: units count double")
-                (and income (> income 1)) (conj (str "Income: " income " units per turn"))
-                (seq monopolies) (conj (str "Monopoly: "
-                                            (str/join ", " (map kind-plural (sort monopolies))))))
-        ;; the breakdown replaces the old stores line
-        buffs (cond-> buffs
-                (and (nil? parts) stores (pos? stores)) (conj (str "Stores: " stores " points"))
-                (and cold (pos? cold)) (conj (str "Cold: " cold (if (= 1 cold) " unit" " units") " will freeze")))
         hint (when (and (not armed?) mines (pos? (+ mines mills)) (not (:seasonal? options)))
-               (str "Mine " (min mines 1) "/1  Mill " (min mills 1) "/1 for armament"))]
+               (str "Mine " (min mines 1) "/1  Mill " (min mills 1) "/1 to arm"))
+        buffs (cond-> []
+                armed? (conj "Armed")
+                (and income (> income 1)) (conj (str income " units a turn"))
+                (seq monopolies) (conj (str "Monopoly: " (str/join ", " (map kind-plural (sort monopolies)))))
+                (and (nil? parts) stores (pos? stores)) (conj (str "Stores " stores))
+                (and cold (pos? cold)) (conj (str cold " will freeze"))
+                hint (conj hint))]
     {:title (str (str/upper-case (name player)) who (when out? "  -  out"))
-     :lines (-> [(str (or points 0) " / " target " points")]
-                (cond-> (and parts (pos? (reduce + 0 (vals parts))))
-                  (conj (str "Land " (:land parts 0) "  ·  Buildings " (:buildings parts 0)
-                             "  ·  Stores " (:stores parts 0))))
-                (into (cond hint (conj buffs hint)
-                            (empty? buffs) ["No buffs yet"]
-                            :else buffs)))}))
+     :points (str (or points 0) " / " target)
+     :lines (cond-> []
+              parts (conj (str "Land " (:land parts 0) "  ·  Buildings " (:buildings parts 0)
+                               "  ·  Stores " (:stores parts 0)))
+              (seq buffs) (into (pack buffs "  ·  " panel-chars)))}))
 
 ;; --- camera ------------------------------------------------------------------
 

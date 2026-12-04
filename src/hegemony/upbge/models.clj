@@ -435,6 +435,8 @@
    :cursor [1.0 0.88 0.35] :frost [0.1 0.45 1.0]
    :water [0.02 0.26 0.40] :island [0.40 0.27 0.18]
    :hud-text [1.6 1.55 1.45] :hud-panel [0.05 0.06 0.13]
+   ;; panel frames and header bands, after Into the Breach's steel trim
+   :hud-frame [0.32 0.42 0.62] :hud-header [0.10 0.12 0.24] :hud-button [0.09 0.14 0.27]
    :tip-text [1.6 1.55 1.45] :tip-panel [0.05 0.06 0.13] :hud-accent [1.0 0.80 0.30]
    :ghost-red [1.0 0.45 0.32] :ghost-blue [0.42 0.66 1.0]
    :ghost-green [0.45 1.0 0.5] :ghost-yellow [1.0 0.88 0.35]

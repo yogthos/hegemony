@@ -24,24 +24,27 @@
                                                   {:mode :hotseat}))))))
 
 (deftest player-panel
-  (testing "points, buffs and supplies are spelled out"
-    (let [p (hud/player-panel :red {:armed? true :income 2 :points 54
+  (testing "a title, points towards the target, then where they come from and buffs"
+    (let [p (hud/player-panel :red {:armed? true :income 2 :points 54 :parts {:land 30 :buildings 18 :stores 6}
                                     :monopolies #{:farm} :farms 1 :mines 1 :mills 2}
-                              (assoc ai-options :target 120))]
+                              (assoc ai-options :target 150))]
       (is (= "RED  (you)" (:title p)))
-      (is (= ["54 / 120 points" "Armed: units count double" "Income: 2 units per turn"
-              "Monopoly: farms"]
+      (is (= "54 / 150" (:points p)))
+      (is (= ["Land 30  ·  Buildings 18  ·  Stores 6" "Armed  ·  2 units a turn  ·  Monopoly: farms"]
              (:lines p)))))
-  (testing "no buffs"
-    (let [p (hud/player-panel :blue {:armed? false :income 1 :points 0}
-                              (assoc ai-options :target 120))]
+  (testing "no buffs leaves only the breakdown"
+    (let [p (hud/player-panel :blue {:income 1 :points 0 :parts {:land 0 :buildings 0 :stores 0}}
+                              (assoc ai-options :target 150))]
       (is (= "BLUE  (AI)" (:title p)))
-      (is (= ["0 / 120 points" "No buffs yet"] (:lines p)))))
+      (is (= ["Land 0  ·  Buildings 0  ·  Stores 0"] (:lines p)))))
   (testing "progress towards armament for the viewer"
-    (is (= ["0 / 120 points" "Mine 1/1  Mill 0/1 for armament"]
-           (:lines (hud/player-panel :red {:armed? false :income 1 :points 0
-                                           :farms 0 :mines 1 :mills 0}
-                                     (assoc ai-options :target 120))))))
+    (is (= ["Mine 1/1  Mill 0/1 to arm"]
+           (:lines (hud/player-panel :red {:income 1 :points 0 :farms 0 :mines 1 :mills 0}
+                                     (assoc ai-options :target 150))))))
+  (testing "a long buff line wraps to the panel"
+    (is (every? #(<= (count %) hud/panel-chars)
+                (:lines (hud/player-panel :red {:armed? true :income 3 :cold 4 :monopolies #{:farm :mine}}
+                                          (assoc ai-options :target 150))))))
   (testing "a seat that is out"
     (is (= "GREEN  (AI)  -  out"
            (:title (hud/player-panel :green {:out? true :points 3}
@@ -77,48 +80,54 @@
       (is (= lo (hud/wheel-ortho lo -1))))))
 
 (deftest season-shows-in-the-banner
-  (is (= "Round 3   ·   Summer   ·   2 units"
-         (:detail (hud/turn-banner {:season :summer :turn {:player :red :round 3 :placements-remaining 2}}
+  (is (= "Round 3   ·   Summer, 2 rounds left   ·   2 units"
+         (:detail (hud/turn-banner {:season :summer :season-left 2
+                                    :turn {:player :red :round 3 :placements-remaining 2}}
+                                   ai-options))))
+  (is (= "Round 3   ·   Summer, last round   ·   1 unit"
+         (:detail (hud/turn-banner {:season :summer :season-left 1
+                                    :turn {:player :red :round 3 :placements-remaining 1}}
                                    ai-options)))))
 
-(deftest season-note-says-what-pays-now-and-next
-  (is (= "Summer: mines arm their holders   ·   next: autumn"
+(deftest season-note-says-what-pays-now
+  (is (= "Mines arm their holders"
          (hud/season-note {:season :summer :season-rules :harvest :season-left 1})))
-  (is (= "Autumn: harvest, +1 unit per farm   ·   2 rounds left"
+  (is (= "Harvest, +1 unit per farm"
          (hud/season-note {:season :autumn :season-rules :harvest :season-left 2})))
-  (is (= "Winter: lumber mills bank 2 a round   ·   next: spring"
+  (is (= "Lumber mills bank 2 a round"
          (hud/season-note {:season :winter :season-rules :stores :season-left 1
                            :yields {:farm {:autumn 3} :lumber-mill {:winter 2}}})))
-  (is (= "Spring: nothing to bank   ·   3 rounds left"
+  (is (= "Nothing to bank"
          (hud/season-note {:season :spring :season-rules :stores :season-left 3 :yields {}})))
   (is (= "" (hud/season-note {:season :winter :season-rules :off}))))
 
+(deftest wrap-breaks-at-words
+  (is (= "aaa bbb\nccc" (hud/wrap "aaa bbb ccc" 7)))
+  (is (= "aaa" (hud/wrap "aaa" 7)))
+  (is (= "" (hud/wrap "" 7))))
+
 (deftest panels-show-where-points-come-from
-  (is (= ["49 / 120 points" "Land 30  ·  Buildings 13  ·  Stores 6" "Income: 3 units per turn"]
+  (is (= ["Land 30  ·  Buildings 13  ·  Stores 6" "3 units a turn"]
          (:lines (hud/player-panel :red {:income 3 :points 49 :parts {:land 30 :buildings 13 :stores 6}}
-                                   {:mode :hotseat :target 120}))))
-  (is (= ["0 / 120 points" "No buffs yet"]
-         (:lines (hud/player-panel :red {:points 0 :parts {:land 0 :buildings 0 :stores 0}}
-                                   {:mode :hotseat :target 120})))
-      "nothing to break down yet"))
+                                   {:mode :hotseat :target 150})))))
 
 (deftest season-note-for-both
-  (is (= "Autumn: harvest, +1 unit per farm, farms bank 2 a round   ·   3 rounds left"
+  (is (= "Harvest, +1 unit per farm, farms bank 2 a round"
          (hud/season-note {:season :autumn :season-rules :both :season-left 3
                            :yields {:farm {:autumn 2}}}))))
 
 (deftest winter-note-warns-of-the-freeze
-  (is (= "Winter: groups not beside your castle or a held mill freeze when it ends   ·   2 rounds left"
+  (is (= "Groups not beside your castle or a held mill freeze when winter ends"
          (hud/season-note {:season :winter :season-rules :both :season-left 2 :winter-supply? true
                            :yields {:lumber-mill {:winter 1}}})))
-  (is (= "Winter: lumber mills give +1 unit, lumber mills bank 1 a round   ·   2 rounds left"
+  (is (= "Lumber mills give +1 unit, lumber mills bank 1 a round"
          (hud/season-note {:season :winter :season-rules :both :season-left 2
                            :yields {:lumber-mill {:winter 1}}}))))
 
 (deftest panels-count-units-that-will-freeze
-  (is (= ["4 / 120 points" "Income: 2 units per turn" "Cold: 3 units will freeze"]
+  (is (= ["2 units a turn  ·  3 will freeze"]
          (:lines (hud/player-panel :red {:income 2 :points 4 :cold 3}
-                                   {:mode :hotseat :target 120})))))
+                                   {:mode :hotseat :target 150})))))
 
 ;; --- hover tooltip ------------------------------------------------------------
 

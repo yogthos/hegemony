@@ -103,7 +103,7 @@
 
 (defn- player-entries [view options player]
   (let [seated? (contains? (set (:seats view)) player)
-        {:keys [title lines]} (when seated?
+        {:keys [title points lines]} (when seated?
                                 (hud-text/player-panel player (get-in view [:players player])
                                                        (assoc options :target (:victory-points view)
                                                                       :seasonal? (contains? #{:harvest :both} (:season-rules view)))))
@@ -111,6 +111,7 @@
         active? (= player (get-in view [:turn :player]))]
     [[:hud {:key [player :panel] :name (str tag "Panel") :visible? seated?}]
      [:hud {:key [player :title] :name (str "HUD" tag "Title") :text (or title "") :visible? seated?}]
+     [:hud {:key [player :points] :name (str "HUD" tag "Points") :text (or points "") :visible? seated?}]
      [:hud {:key [player :buffs] :name (str "HUD" tag "Buffs") :text (str/join "\n" lines)
             :visible? seated?}]
      [:hud {:key [player :bar] :name (str tag "ActiveBar") :visible? (and seated? active?)}]
@@ -123,22 +124,17 @@
 (defn- hud [view ui]
   (let [winner (:winner view)
         options (:options @state/app)
-        me (:player view)
         banner (hud-text/turn-banner view options)
         overlay? (some? winner)]
     (concat
       [[:hud {:key :turn :name "HUDTurn" :text (:title banner)}]
        [:hud {:key :turn-detail :name "HUDTurnDetail" :text (:detail banner)}]
-       [:hud {:key :territory :name "HUDTerritory"
-              :text (str (get-in view [:players me :points] 0) " points   ·   "
-                         (:victory-points view) " to dominate")}]
-       [:hud {:key :season-panel :name "SeasonPanel" :visible? (not= :off (:season-rules view))}]
-       [:hud {:key :season :name "HUDSeason" :text (hud-text/season-note view)}]]
+       [:hud {:key :season :name "HUDSeason" :text (hud-text/wrap (hud-text/season-note view) 48)}]]
       (mapcat #(player-entries view options %) [:red :green :blue :yellow])
       [[:hud {:key :ai :name "HUDAI" :text (str (ai-label options (state/ai-stats)) "   ·   map " (:seed view))}]
        [:hud {:key :message :name "HUDMessage" :text (message view)}]
        [:hud {:key :help :name "HUDHelp"
-              :text "Click place   WASD / drag / two fingers scroll   Wheel zoom   C centre\nN new game   2 3 4 players   H hot-seat"}]]
+              :text "Click place  ·  WASD / drag scroll  ·  Wheel zoom  ·  C centre  ·  N new map  ·  2 3 4 players  ·  H hot-seat"}]]
       (button :end-turn "EndTurnButton" "HUDEndTurn" "End turn  (E)" overlay?)
       [[:hud {:key :overlay :name "GameOverOverlay" :visible? overlay?}]
        [:hud {:key :game-over :name "HUDGameOver" :text "Game over  -  press N for a new map"

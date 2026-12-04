@@ -21,7 +21,7 @@
 
 ;; --- materials ---------------------------------------------------------------
 
-(def ^:private emissive #{:hud-text :hud-panel :hud-accent :overlay :cursor :frost
+(def ^:private emissive #{:hud-text :hud-panel :hud-accent :hud-frame :hud-header :hud-button :overlay :cursor :frost
                           :red-claim :blue-claim :green-claim :yellow-claim
                           :hud-red-panel :hud-blue-panel :hud-green-panel :hud-yellow-panel
                           :red-text :blue-text :green-text :yellow-text :hud-dim})
@@ -238,46 +238,60 @@
 
 (def hud-root "HUDRoot")
 
+(def hud-margin
+  "Gap between the HUD and the edge of the view; every block lines up on it."
+  0.3)
+
 (def hud-layout
   "name → [kind location size material]. HUDRoot-local coordinates; the
   view spans about ±11 by ±6.2 at the default ortho scale. HUDRoot is
   parented to the camera and scaled with the zoom, so the HUD keeps its
-  screen size and position while the map moves underneath it."
-  (merge
-    {"HUDTurn" [:label [0 5.62 -10] 0.6 :hud-text]
-     "HUDTurnDetail" [:label [0 5.0 -10] 0.4 :hud-text]
-     "HUDTerritory" [:label [0 4.52 -10] 0.36 :hud-text]
-     ;; what the season pays, under the banner
-     "SeasonPanel" [:panel [0 3.62 -10.2] [10.6 0.66] :hud-panel]
-     "HUDSeason" [:label [0 3.5 -10] 0.34 :hud-text]
-     ;; bottom row: status text on the left, action buttons on the right
-     "BottomPanel" [:panel [-7.2 -5.45 -10.2] [7.6 1.35] :hud-panel]
-     "HUDAI" [:label [-10.75 -5.15 -10] 0.34 :hud-accent]
-     "HUDMessage" [:label [0 -4.45 -10] 0.4 :hud-accent]
-     "HUDHelp" [:label [-10.75 -5.75 -10] 0.3 :hud-text]
-     ;; hover tooltip: moved, sized and faded each frame by upbge.tooltip
-     "TipPanel" [:panel [0 0 -10.2] [1 1] :tip-panel]
-     "HUDTip" [:label [0 0 -10] hud/tip-text-size :tip-text]
-     "EndTurnButton" [:panel [9.2 -5.38 -10] [3.4 0.8] :hud-panel]
-     "HUDEndTurn" [:label [9.2 -5.45 -9.8] 0.38 :hud-text]
-     ;; overlays
-     "HUDGameOver" [:label [0 -0.2 -8] 0.8 :hud-text]
-     "HUDWinner" [:label [0 1.1 -8] 0.95 :hud-accent]
-     "GameOverOverlay" [:panel [0 0 -9] [40 30] :overlay]}
-    ;; one banner and one panel per seat: red and blue on the top row,
-    ;; green and yellow below them
-    (into {}
-          (for [[seat [px py]] {:red [-8.05 4.95] :blue [8.05 4.95]
-                                :yellow [-8.05 2.45] :green [8.05 2.45]}
-                :let [tag (str/capitalize (name seat))
-                      k #(keyword (str %1 (name seat) %2))
-                      lx (- px 2.35)]
-                entry [[(str "TurnBanner" tag) [:panel [0 5.2 -10.2] [7.6 1.85] (k "hud-" "-panel")]]
-                       [(str tag "Panel") [:panel [px py -10.2] [5.3 2.3] :hud-panel]]
-                       [(str tag "ActiveBar") [:panel [px (- py 1.23) -10.2] [5.3 0.16] (k "" "-claim")]]
-                       [(str "HUD" tag "Title") [:label [lx (+ py 0.7) -10] 0.44 (k "" "-text")]]
-                       [(str "HUD" tag "Buffs") [:label [lx (+ py 0.32) -10] 0.34 :hud-text]]]]
-            entry))))
+  screen size and position while the map moves underneath it.
+
+  Three blocks sit on a common margin: whose turn it is and End turn at the
+  top left, one slim row per seat at the top right, controls along the
+  bottom left. A coloured stripe on a block's left edge marks whose it is."
+  (let [left (- 11.0 hud-margin) top (- 6.19 hud-margin)
+        text-x (+ (- left) 0.35)]
+    (merge
+      {"TurnPanel" [:panel [(+ (- left) 2.4) (- top 1.0) -10.2] [4.8 2.0] :hud-panel]
+       "HUDTurn" [:label [text-x (- top 0.39) -10] 0.42 :hud-text]
+       "HUDTurnDetail" [:label [text-x (- top 1.02) -10] 0.28 :hud-text]
+       "HUDSeason" [:label [text-x (- top 1.28) -10] 0.26 :hud-accent]
+       "EndTurnButton" [:panel [(+ (- left) 1.5) (- top 2.62) -10] [3.0 0.75] :hud-button]
+       "HUDEndTurn" [:label [(+ (- left) 1.5) (- top 2.67) -9.8] 0.32 :hud-text]
+       ;; bottom strip: AI status over the controls
+       "BottomPanel" [:panel [(+ (- left) 4.8) (+ (- top) 0.43) -10.2] [9.6 0.86] :hud-panel]
+       "HUDAI" [:label [text-x (+ (- top) 0.63) -10] 0.26 :hud-accent]
+       "HUDHelp" [:label [text-x (+ (- top) 0.26) -10] 0.24 :hud-text]
+       "HUDMessage" [:label [0 -4.45 -10] 0.4 :hud-accent]
+       ;; hover tooltip: moved, sized and faded each frame by upbge.tooltip
+       "TipPanel" [:panel [0 0 -10.2] [1 1] :tip-panel]
+       "HUDTip" [:label [0 0 -10] hud/tip-text-size :tip-text]
+       ;; overlays
+       "HUDGameOver" [:label [0 -0.2 -8] 0.8 :hud-text]
+       "HUDWinner" [:label [0 1.1 -8] 0.95 :hud-accent]
+       "GameOverOverlay" [:panel [0 0 -9] [40 30] :overlay]}
+      ;; the turn block's stripe takes the colour of the seat to move
+      (into {} (for [seat [:red :green :blue :yellow]]
+                 [(str "TurnBanner" (str/capitalize (name seat)))
+                  [:panel [(+ (- left) 0.06) (- top 1.0) -10.1] [0.12 2.0]
+                   (keyword (str "hud-" (name seat) "-panel"))]]))
+      ;; one row per seat, stacked in the order seats fill
+      (into {}
+            (for [[i seat] (map-indexed vector [:red :blue :green :yellow])
+                  :let [tag (str/capitalize (name seat))
+                        w 5.0 h 1.4
+                        x0 (- left w)
+                        y (- top (/ h 2.0) (* i (+ h 0.2)))]
+                  entry [[(str tag "Panel") [:panel [(+ x0 (/ w 2.0)) y -10.2] [w h] :hud-panel]]
+                         [(str tag "ActiveBar") [:panel [(+ x0 0.06) y -10.1] [0.12 h]
+                                                 (keyword (str (name seat) "-claim"))]]
+                         [(str "HUD" tag "Title") [:label [(+ x0 0.35) (+ y 0.39) -10] 0.34
+                                                   (keyword (str (name seat) "-text"))]]
+                         [(str "HUD" tag "Points") [:label [(- left 0.25) (+ y 0.39) -10] 0.34 :hud-text]]
+                         [(str "HUD" tag "Buffs") [:label [(+ x0 0.35) (+ y 0.0) -10] 0.28 :hud-text]]]]
+              entry)))))
 
 (def ^:private retired-hud ["HUDStats" "HUDBonuses" "HUDSeed" "TopLeftPanel" "TopRightPanel"
                             "WallButton" "HUDWall" "P-wall" "P-ghost-wall" "ExpandButton" "HUDExpand"
@@ -287,15 +301,16 @@
                             "P-ghost-farm-blue" "P-ghost-mine-blue" "P-ghost-lumber-mill-blue"
                             "P-ghost-farm-yellow" "P-ghost-mine-yellow" "P-ghost-lumber-mill-yellow"
                             "P-tile-plain" "P-deco-plain" "P-deco-field" "P-deco-forest" "P-deco-mountain"
-                            "HUDTile" "TilePanel"])
+                            "HUDTile" "TilePanel" "SeasonPanel" "HUDTerritory"])
 
 (def ^:private align-of
-  (merge {"HUDHelp" "LEFT" "HUDAI" "LEFT"}
+  (merge {"HUDHelp" "LEFT" "HUDAI" "LEFT" "HUDTurn" "LEFT" "HUDTurnDetail" "LEFT" "HUDSeason" "LEFT"}
          (into {} (for [t ["Red" "Green" "Blue" "Yellow"] n ["Title" "Buffs"]]
-                    [(str "HUD" t n) "LEFT"]))))
+                    [(str "HUD" t n) "LEFT"]))
+         (into {} (for [t ["Red" "Green" "Blue" "Yellow"]] [(str "HUD" t "Points") "RIGHT"]))))
 
 (def ^:private align-y-of
-  (into {} (for [t ["Red" "Green" "Blue" "Yellow"]] [(str "HUD" t "Buffs") "TOP"])))
+  (into {"HUDSeason" "TOP"} (for [t ["Red" "Green" "Blue" "Yellow"]] [(str "HUD" t "Buffs") "TOP"])))
 
 (def ^:private hidden-at-start
   "Everything but red's banner and panel starts hidden; the UI shows the
@@ -303,7 +318,7 @@
   (into #{"GameOverOverlay" "HUDGameOver" "HUDWinner" "TipPanel" "HUDTip"}
         (for [t ["Green" "Blue" "Yellow"]
               n [(str "TurnBanner" t) (str t "Panel") (str t "ActiveBar")
-                 (str "HUD" t "Title") (str "HUD" t "Buffs")]]
+                 (str "HUD" t "Title") (str "HUD" t "Points") (str "HUD" t "Buffs")]]
           n)))
 
 (defn- font []
@@ -320,6 +335,28 @@
     (b/set! root "rotation_euler" [0 0 0])
     (b/set! root "scale" [1 1 1])
     root))
+
+(def ^:private panel-style
+  "Panels drawn with a light frame, and the height of the darker header
+  band across the top of those that title a block."
+  (merge {"TurnPanel" {:header 0.78} "EndTurnButton" {} "BottomPanel" {}}
+         (into {} (for [t ["Red" "Green" "Blue" "Yellow"]] [(str t "Panel") {:header 0.62}]))))
+
+(defn- panel-part
+  "Mesh part for a HUD panel: a flat box, plus for styled panels a frame
+  just behind it and a header band with a rule under it."
+  [name [w h] mat]
+  (let [body (models/translate (models/box [w h 0.02] mat) [0 0 -0.01])]
+    (if-let [{:keys [header]} (panel-style name)]
+      (let [t 0.05]
+        (apply models/merge-parts
+               body
+               (models/translate (models/box [(+ w (* 2 t)) (+ h (* 2 t)) 0.02] :hud-frame) [0 0 -0.04])
+               (when header
+                 (let [y (- (/ h 2.0) (/ header 2.0))]
+                   [(models/translate (models/box [w header 0.02] :hud-header) [0 y 0.0])
+                    (models/translate (models/box [w 0.03 0.02] :hud-frame) [0 (- (/ h 2.0) header) 0.005])]))))
+      body)))
 
 (defn build-hud! []
   (let [camera (bpy/object camera-name)
@@ -340,8 +377,7 @@
                     (b/set! curve "body" "")
                     (when f (b/set! curve "font" f))
                     (bpy/link! (bpy/add-object! name curve)))
-                  (let [[w h] size
-                        part (models/translate (models/box [w h 0.02] mat) [0 0 -0.01])]
+                  (let [part (panel-part name size mat)]
                     (bpy/link! (bpy/add-object! name (build-mesh! name part)))))]
         (when (= kind :label) (nodes/assign! obj (material mat)))
         (b/set! obj "visible_shadow" false)
