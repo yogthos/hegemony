@@ -5,7 +5,8 @@
             [hegemony.ai.runtime :as ai.runtime]
             [hegemony.events :as events]
             [hegemony.rules.game :as game]
-            [hegemony.rules.view :as view]))
+            [hegemony.rules.view :as view]
+            [hegemony.sound :as sound]))
 
 (defonce app (r/atom nil))
 ;; the tile under the pointer
@@ -65,7 +66,8 @@
     (do
       (when (contains? (conj actions :new-game :load-state) (first command))
         (ai.runtime/stop!))
-      (let [_ (swap! app (fn [application]
+      (let [before (current)
+            _ (swap! app (fn [application]
                            (if application
                              (update application :context events/dispatch command)
                              (throw (ex-info "Hegemony has not been started" {:command command})))))
@@ -74,6 +76,10 @@
           (ai.runtime/reset-memory!))
         (when-not (= :refresh (first command))
           (reset! last-result action))
+        (when (contains? actions (first command))
+          (let [{:keys [mode human-color]} (:options @app)]
+            (apply sound/cue! (sound/cues before (current) command action
+                                          (if (= :ai mode) human-color :any)))))
         (active-view)))))
 
 (defn view

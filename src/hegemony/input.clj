@@ -1,6 +1,8 @@
 (ns hegemony.input
   (:require [hegemony.hud :as hud]
+            [hegemony.sound :as sound]
             [hegemony.state :as state]
+            [hegemony.upbge.audio :as audio]
             [hegemony.upbge.scene :as scene]
             [upbge-jolt.bge :as bge]
             [upbge-jolt.game :as game]))
@@ -180,12 +182,14 @@
    (let [{:keys [config seed]} (state/current)
          config (cond-> config players (assoc :players players))]
      (state/start! config (inc seed) (select-keys (:options @state/app) [:search]))
+     (sound/cue! :new-game)
      (reset-view!)
      (state/refresh-view!))))
 
 (defn- new-hotseat-game! []
   (let [{:keys [config seed]} (state/current)]
     (state/start-hotseat! config (inc seed))
+    (sound/cue! :new-game)
     (reset-view!)
     (state/refresh-view!)))
 
@@ -225,6 +229,9 @@
       (new-game! n)))
   (when (edge-pressed? "HKEY")
     (new-hotseat-game!))
+  (when (edge-pressed? "MKEY")
+    ;; the click is heard only when sound comes back on
+    (when-not (audio/toggle-mute!) (sound/cue! :toggle)))
   (when (edge-pressed? "RKEY")
     (state/refresh-view!))
   (state/ai-tick!)

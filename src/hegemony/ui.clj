@@ -134,7 +134,7 @@
       [[:hud {:key :ai :name "HUDAI" :text (str (ai-label options (state/ai-stats)) "   ·   map " (:seed view))}]
        [:hud {:key :message :name "HUDMessage" :text (message view)}]
        [:hud {:key :help :name "HUDHelp"
-              :text "Click place  ·  WASD / drag scroll  ·  Wheel zoom  ·  C centre  ·  N new map  ·  2 3 4 players  ·  H hot-seat"}]]
+              :text "Click place  ·  WASD / drag scroll  ·  Wheel zoom  ·  C centre  ·  N new map  ·  2 3 4 players  ·  H hot-seat  ·  M mute"}]]
       (button :end-turn "EndTurnButton" "HUDEndTurn" "End turn  (E)" overlay?)
       [[:hud {:key :overlay :name "GameOverOverlay" :visible? overlay?}]
        [:hud {:key :game-over :name "HUDGameOver" :text "Game over  -  press N for a new map"

@@ -28,6 +28,8 @@ VERSION_DIR="$(cd "$RES" && ls -d [0-9]*.[0-9]* | head -1)"
 cp -R "$RES/$VERSION_DIR" "$APP/Contents/Resources/$VERSION_DIR"
 cp "$LIB" "$APP/Contents/Resources/libjolt_upbge.dylib"
 cp "$BLEND" "$APP/Contents/Resources/game.blend"
+# sound cues are loaded from sounds/ beside the .blend
+cp -R "$PROJECT/sounds" "$APP/Contents/Resources/sounds"
 [ -f "$RES/upbge_icon.icns" ] && cp "$RES/upbge_icon.icns" "$APP/Contents/Resources/game.icns"
 
 # The player lays out the window before it initializes the interface, and it

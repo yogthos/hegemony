@@ -4,6 +4,7 @@
             [hegemony.rules.board :as board]
             [hegemony.state :as state]
             [hegemony.ui :as ui]
+            [hegemony.upbge.audio :as audio]
             [hegemony.upbge.backend :as backend]
             [hegemony.upbge.scene :as scene]
             [hegemony.upbge.tooltip :as tooltip]
@@ -60,6 +61,7 @@
       (backend/abandon!)
       (backend/mount! ui/root)
       (input/start!)
+      (audio/start!)
       (tooltip/start!)))
   true)
 
@@ -67,6 +69,7 @@
   (backend/abandon!)
   (ai.runtime/stop!)
   (input/stop!)
+  (audio/stop!)
   (tooltip/stop!)
   (game/stop!))
 
@@ -76,4 +79,5 @@
     (scene/reset-pool!)
     (ai.runtime/stop!)
     (input/stop!)
+    (audio/stop!)
     (tooltip/stop!)))
