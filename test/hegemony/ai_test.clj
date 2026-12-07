@@ -148,6 +148,43 @@
                      :castles {[0 0] :blue [19 19] :red} :player :blue})]
     (is (#{[:place [0 1]]} (:action (think s :blue))) "extend from the castle's last side")))
 
+(deftest shape-measures-territory
+  (let [s (scenario (update split-board :units dissoc [3 3] [4 3]))]
+    (is (= 199 (get (shape/severed-at s :red) [10 0])) "the west half, less red's castle")
+    (is (= 380 (shape/living-space s :blue)) "all but red's wall and castle")
+    (let [closed (scenario (update split-board :units #(-> % (dissoc [3 3] [4 3]) (assoc [10 0] :red))))]
+      (is (= 180 (shape/living-space closed :blue)) "only the east half"))
+    (testing "influence splits a mirrored position evenly"
+      (let [m (scenario {:units {[5 5] :red [14 14] :blue}})
+            inf (shape/influence m)]
+        (is (= (:red inf) (:blue inf)))
+        (is (pos? (:red inf)))))))
+
+(deftest policy-walls-off-land
+  (let [s (scenario (update split-board :units dissoc [3 3] [4 3]))]
+    (is (= [:place [10 0]] (:action (first (policy/candidate-actions s))))
+        "closing the wall takes half the board from blue")))
+
+(deftest mirrored-positions-score-the-same
+  ;; red and blue facing the same position turned half round must see the
+  ;; same scores; a castle joining a group once dropped that group for one
+  ;; colour only, depending on set order
+  (let [rot (fn [[x y]] [(- 19 x) (- 19 y)])
+        castles {[10 2] :red [9 17] :blue}
+        units {[10 3] :red [8 4] :red [9 16] :blue [11 15] :blue [12 16] :blue}
+        flip (fn [m f] (into {} (map (fn [[c o]] [(rot c) (f o)])) m))
+        swap {:red :blue :blue :red}
+        a (scenario {:units units :castles castles :buildings {[11 16] :mine [8 3] :mine}
+                     :player :blue})
+        b (scenario {:units (flip units swap) :castles (flip castles swap)
+                     :buildings {[8 3] :mine [11 16] :mine} :player :red})
+        scores (fn [s] (into {} (map (juxt (comp second :action) :score)) (policy/candidate-actions s)))
+        sa (scores a)
+        sb (scores b)]
+    (is (= (count sa) (count sb)))
+    (doseq [[c v] sa :when c]
+      (is (= v (get sb (rot c))) (pr-str c)))))
+
 ;; --- buildings: hold what you have ---------------------------------------
 
 (deftest policy-defends-a-narrow-lead

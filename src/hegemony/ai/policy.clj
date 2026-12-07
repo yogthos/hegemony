@@ -13,6 +13,11 @@
             [hegemony.rules.random :as random]
             [hegemony.rules.regions :as regions]))
 
+(def ^:dynamic *classic*
+  "Seats that play without the territory terms (severing land, living
+  space, influence), for self-play comparisons."
+  #{})
+
 (def ^:private kind-weight {:farm 9.0 :mine 6.0 :lumber-mill 6.0})
 
 (defn- benefit
@@ -212,6 +217,14 @@
         threatened (set (threatened-domains state player))
         safe (safety state)
         kill-at (shape/kill-tiles state player safe)
+        aggressive? (not (*classic* player))
+        ;; land one unit walls off from a rival's castle, and land a rival
+        ;; would wall off from ours
+        sever-at (if aggressive? (shape/severed-at state player) {})
+        guard-at (if aggressive?
+                   (apply merge-with + {} (map #(shape/severed-at state % player)
+                                               (game/opponents state player)))
+                   {})
         ;; tiles where a rival would cut our groups off: occupy them first
         save-enclosed (reduce (fn [m {:keys [owner group kills]}]
                                 (if (= owner player)
@@ -223,7 +236,11 @@
         ;; a unit joins every own group beside it; a group touching a
         ;; building brings all its units, so joining one that does not yet
         ;; touch adds its whole size
-        own-groups (filter #(= player (get-in units [(first %) :owner])) (map :group groups))
+        ;; the castle joins a group for liberties, but adds no strength
+        own-groups (keep (fn [{:keys [owner group]}]
+                           (when (= owner player)
+                             (not-empty (into #{} (remove #(contains? (:castles state) %)) group))))
+                         groups)
         group-of (into {} (for [g own-groups c g] [c g]))
         touches? (fn [g t] (some #(contains? (set (board/neighbors b %)) t) g))
         building-gain (fn [nbrs]
@@ -272,6 +289,8 @@
                   (* 12.0 (get save-at coord 0))
                   (* 25.0 (get kill-at coord 0))
                   (* 14.0 (get save-enclosed coord 0))
+                  (* 0.25 (min 80 (get sever-at coord 0)))
+                  (* 0.2 (min 80 (get guard-at coord 0)))
                   (* 6.0 (get warmth coord 0.0))
                   (* 1.2 (get closers coord 0))
                   (if (contains? gaps coord) 3.0 0.0)
@@ -372,6 +391,12 @@
         units (/ (diff #(game/unit-count state %)) 20.0)
         liberties (/ (diff #(liberty-total groups %)) 40.0)
         safety (let [risk (group-risk state)] (diff #(- (get risk % 0.0))))
+        aggressive? (not (*classic* ai-color))
+        area (double (* (get-in state [:board :width]) (get-in state [:board :height])))
+        space (if aggressive? (/ (diff #(or (shape/living-space state %) 0)) area) 0.0)
+        sway (if aggressive?
+               (let [inf (shape/influence state)] (/ (diff #(get inf % 0)) area))
+               0.0)
         cold (let [w (chill state)
                    frozen (when (pos? w) (frequencies (keep #(get-in state [:units % :owner])
                                                             (game/cold-units state))))]
@@ -386,7 +411,8 @@
                                     (* 0.35 (/ potential target))
                                     (* 0.10 income) (* 0.08 armed)
                                     (* 0.06 units) (* 0.05 liberties)
-                                    (* 0.06 safety) (* 0.03 cold) (* 0.004 holdings))))]
+                                    (* 0.06 safety) (* 0.03 cold) (* 0.004 holdings)
+                                    (* 0.5 space) (* 0.3 sway))))]
     {:win-loss win-loss
      :score-mean score
      :score-mean-sq (* score score)

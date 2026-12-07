@@ -110,10 +110,10 @@
   [b blocker? [x y]]
   (let [hit? (fn [c] (or (not (board/in-bounds? b c)) (blocker? c)))]
     (some (fn [[dx dy]]
-            (let [before [(- x dx) (- y dy)]]
-              (and (hit? before)
-                   (or (hit? [(+ x dx) (+ y dy)])
-                       (hit? [(+ x dx dx) (+ y dy dy)])))))
+            (let [at (fn [k] (hit? [(+ x (* k dx)) (+ y (* k dy))]))]
+              ;; either tile of a two-tile gap counts, from both sides
+              (or (and (at -1) (or (at 1) (at 2)))
+                  (and (at 1) (at -2)))))
           [[1 0] [0 1]])))
 
 (defn gaps
@@ -290,3 +290,99 @@
             (let [group (placement/unit-group (assoc units c {:owner player}) c)]
               [c {:size (count group)
                   :kills (count (into #{} (mapcat #(disj (cutting % c) c)) maps))}])))))
+
+;; --- territory ---------------------------------------------------------------
+
+(defn severed-at
+  "{tile tiles} where `player` placing a unit severs land from `victim`'s
+  castle (every rival's, when no victim is given): the size of each piece
+  one unit would wall off. That land can no longer hold the victim's units."
+  ([state player]
+   (apply merge-with + {} (map #(severed-at state player %) (rivals-of state player))))
+  ([state player victim]
+   (if-let [{:keys [cuts]} (cut-map state victim player)]
+     (reduce (fn [m [u lo hi]] (update m u (fnil + 0) (- hi lo))) {} cuts)
+     {})))
+
+(defn- rival-walls
+  "Tiles that block `player`: rival units, and structures supplying a rival
+  but not them."
+  [state supply? player]
+  (let [units (:units state)
+        rivals (rivals-of state player)]
+    (fn [c]
+      (if-let [u (get units c)]
+        (not= player (:owner u))
+        (and (not (supply? c player)) (some #(supply? c %) rivals))))))
+
+(defn living-space
+  "How many tiles `player`'s castle reaches without crossing a rival's
+  walls: the land where their units can live. Nil without a castle."
+  [state player]
+  (when-let [home (castle-of state player)]
+    (let [b (:board state)
+          w (long (:width b))
+          h (long (:height b))
+          wall? (rival-walls state (supply-fn state) player)
+          seen (boolean-array (* w h))
+          [hx hy] home]
+      (aset seen (+ hx (* w hy)) true)
+      (loop [stack [(+ hx (* w hy))] n 1]
+        (if-let [j (peek stack)]
+          (let [j (long j) x (rem j w) y (quot j w)
+                fresh (filterv (fn [i] (and (not (aget seen i))
+                                            (not (wall? [(rem i w) (quot i w)]))))
+                               (cond-> []
+                                 (> x 0) (conj (dec j))
+                                 (< x (dec w)) (conj (inc j))
+                                 (> y 0) (conj (- j w))
+                                 (< y (dec h)) (conj (+ j w))))]
+            (doseq [i fresh] (aset seen i true))
+            (recur (into (pop stack) fresh) (+ n (count fresh))))
+          n)))))
+
+(defn influence
+  "{player tiles}: empty tiles strictly nearer (in steps over empty land)
+  to one player's units and castle than to anyone else's, a Go player's
+  rough territory count. One multi-source breadth-first pass."
+  [state]
+  (let [b (:board state)
+        w (long (:width b))
+        h (long (:height b))
+        n (* w h)
+        units (:units state)
+        out (or (:out state) #{})
+        sources (concat (map (fn [[c u]] [c (:owner u)]) units)
+                        (remove (fn [[_ o]] (out o)) (:castles state)))
+        players (vec (distinct (map second sources)))
+        pid (zipmap players (range))
+        ;; owner index per tile, -1 unclaimed, -2 contested
+        owner (long-array n -1)
+        dist (long-array n -1)
+        blocked? (fn [c] (or (contains? units c) (contains? (:buildings state) c)
+                             (contains? (:castles state) c)))
+        idx (fn [[x y]] (+ x (* w y)))]
+    (doseq [[c p] sources]
+      (let [i (idx c)] (aset dist i 0) (aset owner i (long (pid p)))))
+    (loop [frontier (mapv (comp idx first) sources)]
+      (when (seq frontier)
+        (let [nxt (volatile! (transient []))]
+          (doseq [i frontier]
+            (let [i (long i) x (rem i w) y (quot i w) o (aget owner i) d (aget dist i)]
+              (doseq [j (cond-> []
+                          (> x 0) (conj (dec i))
+                          (< x (dec w)) (conj (inc i))
+                          (> y 0) (conj (- i w))
+                          (< y (dec h)) (conj (+ i w)))]
+                (when-not (blocked? [(rem j w) (quot j w)])
+                  (cond
+                    (= -1 (aget dist j))
+                    (do (aset dist j (inc d)) (aset owner j o) (vswap! nxt conj! j))
+                    (and (= (aget dist j) (inc d)) (not= o (aget owner j)))
+                    (aset owner j -2))))))
+          (recur (persistent! @nxt)))))
+    (let [counts (frequencies (for [i (range n)
+                                    :let [o (aget owner i)]
+                                    :when (and (>= o 0) (pos? (aget dist i)))]
+                                o))]
+      (into {} (map (fn [p] [p (get counts (pid p) 0)])) players))))
