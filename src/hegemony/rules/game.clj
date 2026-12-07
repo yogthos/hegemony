@@ -386,17 +386,18 @@
   [state units buildings player]
   (let [b (:board state)
         castles (:castles state {})
-        supply-for (fn [us] (regions/supply-fn buildings
-                                               (regions/building-control
-                                                 b us buildings #(strength state %))
-                                               castles))
+        active (set (active-players state))
+        control-for (fn [us] (regions/building-control b us buildings #(strength state %)))
         owned (fn [us p] (into #{} (keep (fn [[c u]] (when (= p (:owner u)) c))) us))
         losses (fn [us p]
-                 (let [supply? (supply-for us)
+                 (let [control (control-for us)
+                       supply? (regions/supply-fn buildings control castles)
+                       ;; a ruin walls for nobody
+                       structure-owner (fn [c] (or (active (get castles c)) (get-in control [c :owner])))
                        h (home state p)]
-                   (if (placement/castle-fallen? b us supply? p h)
+                   (if (placement/castle-fallen? b us supply? structure-owner p h)
                      {:fallen? true :dead (owned us p)}
-                     {:dead (placement/dead-units b us supply? p h)})))
+                     {:dead (placement/dead-units b us supply? structure-owner p h)})))
         others (remove #{player} (active-players state))
         enemy (into {} (map (fn [p] [p (losses units p)])) others)
         enemy-dead (into #{} (mapcat :dead) (vals enemy))

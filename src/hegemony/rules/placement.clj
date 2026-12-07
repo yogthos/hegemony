@@ -71,14 +71,34 @@
   [units player home]
   (if home (assoc units home {:owner player :castle? true}) units))
 
+(defn- walled-by
+  "The rivals walling `group` in: owners of the enemy units beside it, and
+  of the structures beside it that only they draw supply from
+  (`structure-owner` gives a castle's owner or a building's holder)."
+  [board units structure-owner group]
+  (let [owner (get-in units [(first group) :owner])]
+    (into #{}
+          (comp (mapcat #(board/neighbors board %))
+                (remove group)
+                (keep (fn [c] (if-let [u (get units c)] (:owner u) (structure-owner c))))
+                (remove #{owner}))
+          group)))
+
+(defn- captured?
+  "No liberties left, and every wall around it one rival's (two colours
+  sharing a ring capture nothing)."
+  [board units supply? structure-owner group]
+  (and (empty? (liberties board units supply? group))
+       (<= (count (walled-by board units structure-owner group)) 1)))
+
 (defn castle-fallen?
   "Whether `player`'s castle at `home` and the units joined to it have no
-  liberties left."
-  [board units supply? player home]
+  liberties left, all taken by one rival."
+  [board units supply? structure-owner player home]
   (boolean
     (and home
          (let [us (with-castle units player home)]
-           (empty? (liberties board us supply? (unit-group us home)))))))
+           (captured? board us supply? structure-owner (unit-group us home))))))
 
 (defn cut-off
   "`player`'s units that one rival walls away from their castle at `home`:
@@ -105,17 +125,17 @@
             rivals))))
 
 (defn dead-units
-  "Coordinates of `player`'s units that must be removed: every group with
-  no liberties (the castle at `home` counting as one of their units), and
-  every unit one rival has cut off from the castle. A nil `home` checks
-  liberties only."
-  ([board units supply? player] (dead-units board units supply? player nil))
-  ([board units supply? player home]
+  "Coordinates of `player`'s units that must be removed: every group one
+  rival has taken the last liberty of (the castle at `home` counting as one
+  of their units), and every unit one rival has cut off from the castle. A
+  nil `home` checks liberties only."
+  ([board units supply? structure-owner player] (dead-units board units supply? structure-owner player nil))
+  ([board units supply? structure-owner player home]
    (let [us (with-castle units player home)
          breathless (into #{}
                           (comp (filter #(= player (get-in us [(first %) :owner])))
                                 (remove #(contains? % home))
-                                (filter #(empty? (liberties board us supply? %)))
+                                (filter #(captured? board us supply? structure-owner %))
                                 cat)
                           (all-groups us))]
      (into breathless (cut-off board units supply? player home)))))

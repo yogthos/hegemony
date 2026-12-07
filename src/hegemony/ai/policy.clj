@@ -62,10 +62,16 @@
   (let [supply? (game/supply-fn state)
         units (reduce (fn [us p] (placement/with-castle us p (game/home state p)))
                       (:units state) (game/active-players state))]
-    (mapv (fn [g] {:owner (get-in units [(first g) :owner])
-                   :group g
-                   :castle? (boolean (some #(get-in units [% :castle?]) g))
-                   :liberties (placement/liberties (:board state) units supply? g)})
+    (mapv (fn [g] (let [owner (get-in units [(first g) :owner])]
+                    {:owner owner
+                     :group g
+                     :castle? (boolean (some #(get-in units [% :castle?]) g))
+                     ;; enemy colours beside it: two or more can't capture it
+                     :walls (into #{} (comp (mapcat #(board/neighbors (:board state) %))
+                                            (keep #(get-in units [% :owner]))
+                                            (remove #{owner}))
+                                  g)
+                     :liberties (placement/liberties (:board state) units supply? g)}))
           (placement/all-groups units))))
 
 (defn- tie-key-fn
@@ -187,14 +193,15 @@
         groups (group-info state)
         ;; a castle in atari is the whole seat: worth far more than its units
         worth (fn [{:keys [group castle?]}] (+ (count group) (if castle? 40 0)))
-        capture-at (reduce (fn [m {:keys [owner liberties] :as g}]
-                             (if (and (not= owner player) (= 1 (count liberties)))
+        capture-at (reduce (fn [m {:keys [owner liberties walls] :as g}]
+                             (if (and (not= owner player) (= 1 (count liberties))
+                                      (every? #{player} walls))
                                (update m (first liberties) (fnil + 0) (worth g))
                                m))
                            {} groups)
-        save-at (reduce (fn [m {:keys [owner liberties castle?] :as g}]
+        save-at (reduce (fn [m {:keys [owner liberties castle? walls] :as g}]
                           (cond
-                            (and (= owner player) (= 1 (count liberties)))
+                            (and (= owner player) (= 1 (count liberties)) (<= (count walls) 1))
                             (update m (first liberties) (fnil + 0) (worth g))
                             ;; keep a castle well clear of atari
                             (and (= owner player) castle? (= 2 (count liberties)))

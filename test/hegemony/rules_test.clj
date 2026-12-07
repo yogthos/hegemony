@@ -167,6 +167,33 @@
     (is (:ok? r))
     (is (= #{[0 0]} (:captured r)))))
 
+(deftest mixed-colours-do-not-capture
+  (testing "a group whose liberties two colours took between them lives"
+    (let [s (scenario {:players 3 :units {[5 5] :blue [4 5] :red [6 5] :green [5 4] :red}})
+          r (game/place s [5 6])]
+      (is (:ok? r))
+      (is (empty? (:captured r)))
+      (is (= :blue (get-in r [:state :units [5 5] :owner])))))
+  (testing "nor is placing into such a hole suicide"
+    (let [s (scenario {:players 3 :player :blue
+                       :units {[4 5] :red [6 5] :green [5 4] :red [5 6] :green}})
+          r (game/place s [5 5])]
+      (is (:ok? r))))
+  (testing "a castle hemmed in by two colours stands"
+    (let [s (scenario {:players 3 :units {[1 0] :green}
+                       :castles {[0 0] :blue [19 19] :red [0 19] :green}})
+          r (game/place s [0 1])]
+      (is (:ok? r))
+      (is (empty? (get-in r [:state :out]))))))
+
+(deftest a-ruin-walls-for-nobody
+  (let [s (-> (scenario {:players 3 :units {[0 1] :blue [1 1] :red}
+                         :castles {[0 0] :green [19 19] :blue [10 19] :red}})
+              (assoc :out #{:green})
+              game/settle)
+        r (game/place s [0 2])]
+    (is (= #{[0 1]} (:captured r)))))
+
 (deftest controlled-building-is-a-supply-liberty
   (testing "a unit beside its own controlled farm survives being surrounded"
     (let [s (scenario {:units {[5 5] :blue [5 7] :blue [4 5] :red [5 4] :red [6 5] :red}
