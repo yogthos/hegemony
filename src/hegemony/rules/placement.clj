@@ -41,14 +41,15 @@
 
 (defn- enclosure
   "Tiles `owner` can reach from `group` without crossing enemy units or
-  buildings that give it no supply, or nil once more than `limit` are
-  reachable (the group is not enclosed)."
-  [board units supply? owner group limit]
+  buildings that give it no supply, when the group is enclosed: it reaches
+  at most `limit` tiles, or `home` (the owner's castle) is given and out of
+  reach. Nil when the group is free."
+  [board units supply? owner group limit home]
   (loop [pending (vec group)
          seen (set group)]
     (cond
-      (> (count seen) limit) nil
-      (empty? pending) seen
+      (and (> (count seen) limit) (or (nil? home) (contains? seen home))) nil
+      (empty? pending) (when (or (<= (count seen) limit) (not (contains? seen home))) seen)
       :else
       (let [current (peek pending)
             next (remove (fn [c]
@@ -62,20 +63,22 @@
 (defn dead-units
   "Coordinates of `player`'s units that must be removed: every group with
   no liberties, and every group enclosed by the enemy, i.e. one that can
-  reach at most `limit` tiles without crossing enemy units. A nil `limit`
-  checks liberties only."
-  [board units supply? player limit]
-  (loop [groups (filter #(= player (get-in units [(first %) :owner])) (all-groups units))
-         settled #{}
-         dead #{}]
-    (if-let [g (first groups)]
-      (if (contains? settled (first g))
-        (recur (rest groups) settled dead)
-        (if (empty? (liberties board units supply? g))
-          (recur (rest groups) (into settled g) (into dead g))
-          (if-let [area (and limit (enclosure board units supply? player g limit))]
-            ;; every one of the player's units in the pocket shares its fate
-            (let [inside (filter #(= player (get-in units [% :owner])) area)]
-              (recur (rest groups) (into settled inside) (into dead inside)))
-            (recur (rest groups) (into settled g) dead))))
-      dead)))
+  reach at most `limit` tiles, or not its castle `home`, without crossing
+  enemy units. A nil `limit` checks liberties only; a nil `home` (no
+  castle) checks the size limit only."
+  ([board units supply? player limit] (dead-units board units supply? player limit nil))
+  ([board units supply? player limit home]
+   (loop [groups (filter #(= player (get-in units [(first %) :owner])) (all-groups units))
+          settled #{}
+          dead #{}]
+     (if-let [g (first groups)]
+       (if (contains? settled (first g))
+         (recur (rest groups) settled dead)
+         (if (empty? (liberties board units supply? g))
+           (recur (rest groups) (into settled g) (into dead g))
+           (if-let [area (and limit (enclosure board units supply? player g limit home))]
+             ;; every one of the player's units in the pocket shares its fate
+             (let [inside (filter #(= player (get-in units [% :owner])) area)]
+               (recur (rest groups) (into settled inside) (into dead inside)))
+             (recur (rest groups) (into settled g) dead))))
+       dead))))

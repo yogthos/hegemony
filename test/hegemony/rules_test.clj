@@ -206,6 +206,31 @@
       (is (empty? (:captured r)))
       (is (= :blue (get-in r [:state :units [6 6] :owner]))))))
 
+(deftest cut-off-from-castle-is-captured
+  (let [;; a red wall down column 10, missing [10 0]
+        wall (for [y (range 1 20)] [10 y])
+        units (merge (zipmap wall (repeat :red))
+                     {[3 3] :blue [4 3] :blue [15 15] :blue})
+        s (scenario {:units units :castles {[15 10] :blue}})]
+    (testing "an open board kills nothing"
+      (is (= :blue (get-in s [:units [3 3] :owner]))))
+    (testing "closing the wall kills blue's units on the side without its castle,
+              however large that side is"
+      (let [r (game/place s [10 0])]
+        (is (:ok? r))
+        (is (= #{[3 3] [4 3]} (:captured r)))
+        (is (= :blue (get-in r [:state :units [15 15] :owner])))))
+    (testing "a seat with no castle keeps the size limit only"
+      (let [r (game/place (scenario {:units units}) [10 0])]
+        (is (empty? (:captured r)))))
+    (testing "placing on the far side of a closed wall is suicide"
+      (let [closed (scenario {:units (assoc (zipmap (conj wall [10 0]) (repeat :red))
+                                            [15 15] :blue)
+                              :castles {[15 10] :blue} :player :blue})
+            r (game/place closed [3 3])]
+        (is (not (:ok? r)))
+        (is (= :suicide (:reason r)))))))
+
 (deftest placing-inside-an-enemy-enclosure-is-refused
   (let [s (scenario {:units (zipmap (ring 3 7) (repeat :red)) :player :blue})
         r (game/place s [5 5])]

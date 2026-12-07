@@ -372,7 +372,8 @@
 (defn- resolve-captures
   "Apply captures after `player` changes the board to `units` and
   `buildings`. Every other player's dead groups go first, as in Go; then
-  the player's own. Checks the whole board, since a building changing
+  the player's own. A group cut off from its castle is dead, as is one
+  hemmed into a small pocket. Checks the whole board, since a building changing
   hands can cost a distant group its liberty."
   [state units buildings player]
   (let [b (:board state)
@@ -382,11 +383,12 @@
                                                (regions/building-control
                                                  b us buildings #(strength state %))
                                                castles))
+        home (fn [p] (some (fn [[c o]] (when (= o p) c)) castles))
         others (remove #{player} (players state))
-        enemy-dead (into #{} (mapcat #(placement/dead-units b units (supply-for units) % limit))
+        enemy-dead (into #{} (mapcat #(placement/dead-units b units (supply-for units) % limit (home %)))
                          others)
         remaining (apply dissoc units enemy-dead)
-        own-dead (placement/dead-units b remaining (supply-for remaining) player limit)]
+        own-dead (placement/dead-units b remaining (supply-for remaining) player limit (home player))]
     {:units (apply dissoc remaining own-dead)
      :captured enemy-dead
      :own-dead own-dead}))
