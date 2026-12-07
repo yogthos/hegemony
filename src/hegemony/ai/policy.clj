@@ -56,12 +56,15 @@
         v))))
 
 (defn- group-info
-  "[{:owner :group :liberties}] for every group on the board."
+  "[{:owner :group :liberties :castle?}] for every group on the board, each
+  standing castle joined to the units beside it (it falls with them)."
   [state]
   (let [supply? (game/supply-fn state)
-        units (:units state)]
+        units (reduce (fn [us p] (placement/with-castle us p (game/home state p)))
+                      (:units state) (game/active-players state))]
     (mapv (fn [g] {:owner (get-in units [(first g) :owner])
                    :group g
+                   :castle? (boolean (some #(get-in units [% :castle?]) g))
                    :liberties (placement/liberties (:board state) units supply? g)})
           (placement/all-groups units))))
 
@@ -180,24 +183,29 @@
   (let [b (:board state)
         units (:units state)
         analysis (:analysis state)
-        limit (get-in state [:config :open-region-limit])
         strength #(game/strength state %)
         groups (group-info state)
-        capture-at (reduce (fn [m {:keys [owner group liberties]}]
+        ;; a castle in atari is the whole seat: worth far more than its units
+        worth (fn [{:keys [group castle?]}] (+ (count group) (if castle? 40 0)))
+        capture-at (reduce (fn [m {:keys [owner liberties] :as g}]
                              (if (and (not= owner player) (= 1 (count liberties)))
-                               (update m (first liberties) (fnil + 0) (count group))
+                               (update m (first liberties) (fnil + 0) (worth g))
                                m))
                            {} groups)
-        save-at (reduce (fn [m {:keys [owner group liberties]}]
-                          (if (and (= owner player) (= 1 (count liberties)))
-                            (update m (first liberties) (fnil + 0) (count group))
-                            m))
+        save-at (reduce (fn [m {:keys [owner liberties castle?] :as g}]
+                          (cond
+                            (and (= owner player) (= 1 (count liberties)))
+                            (update m (first liberties) (fnil + 0) (worth g))
+                            ;; keep a castle well clear of atari
+                            (and (= owner player) castle? (= 2 (count liberties)))
+                            (reduce #(update %1 %2 (fnil + 0) 4) m liberties)
+                            :else m))
                         {} groups)
         friendly (keep (fn [[c u]] (when (= player (:owner u)) c)) units)
         threatened (set (threatened-domains state player))
         safe (safety state)
         kill-at (shape/kill-tiles state player safe)
-        ;; tiles where a rival would enclose our groups: occupy them first
+        ;; tiles where a rival would cut our groups off: occupy them first
         save-enclosed (reduce (fn [m {:keys [owner group kills]}]
                                 (if (= owner player)
                                   (reduce #(update %1 %2 (fnil + 0) (count group)) m kills)
@@ -252,8 +260,6 @@
                      (= player (:owner d))
                      ;; a unit inside our own domain only pays as garrison
                      (if (contains? threatened d) 9.0 -6.0)
-                     ;; invading a big enemy domain spoils it
-                     (> (count (:tiles d)) limit) (* 0.25 (count (:tiles d)))
                      :else -20.0)]
         [coord (+ (* 30.0 (get capture-at coord 0))
                   (* 12.0 (get save-at coord 0))
@@ -274,16 +280,13 @@
 
 (defn- without-traps
   "Re-score the best `n` placements, charging for joining a group a rival
-  could then enclose (or one already hemmed in)."
+  could then cut off from its castle."
   [state player scored n]
   (let [best (take n (ranked state scored))
         risk (shape/placement-safety state player (map first best))]
     (map (fn [[c sc]]
-           (let [{:keys [size area kills]} (risk c)]
-             [c (- sc (cond
-                        (pos? kills) (+ 8.0 (* 4.0 size))
-                        area (* 6.0 (min 1.0 (/ (- 60 area) 30.0)))
-                        :else 0.0))]))
+           (let [{:keys [size kills]} (risk c)]
+             [c (- sc (if (pos? kills) (+ 8.0 (* 4.0 size)) 0.0))]))
          best)))
 
 (defn- framework-delta
@@ -332,15 +335,12 @@
   (reduce + 0 (map #(count (:liberties %)) (filter #(= player (:owner %)) groups))))
 
 (defn group-risk
-  "{player units-at-risk}: a group the next rival move can enclose counts
-  whole (less when its owner moves first); a hemmed-in group counts in part."
+  "{player units-at-risk}: a group the next rival move can cut off counts
+  whole (less when its owner moves first)."
   [state]
   (let [mover (get-in state [:turn :player])]
-    (reduce (fn [m {:keys [owner group area kills]}]
-              (let [w (cond
-                        (seq kills) (if (= owner mover) 0.4 1.0)
-                        area (* 0.5 (min 1.0 (/ (- 60 area) 30.0)))
-                        :else 0.0)]
+    (reduce (fn [m {:keys [owner group kills]}]
+              (let [w (if (seq kills) (if (= owner mover) 0.4 1.0) 0.0)]
                 (update m owner (fnil + 0.0) (* w (count group)))))
             {}
             (safety state))))

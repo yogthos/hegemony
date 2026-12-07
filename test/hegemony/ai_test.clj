@@ -82,7 +82,9 @@
       (is (= :place (first top)))
       (is (contains? (:tiles d) (second top)) "the best move reinforces the domain"))))
 
-;; --- enclosure: groups die when they can reach 30 tiles or fewer ----------
+;; --- enclosure: groups die when one rival cuts them off from their castle ---
+
+(def ^:private pocket-castles {[17 17] :red [12 17] :blue})
 
 (def ^:private pocket-wall
   "Blue walls off the 5x5 corner, leaving one gap at [5 2]."
@@ -92,36 +94,65 @@
          {[2 2] :red [2 3] :red [15 15] :red [12 18] :blue}))
 
 (deftest shape-finds-the-killing-tile
-  (let [s (scenario {:units pocket-wall :player :blue})]
+  (let [s (scenario {:castles pocket-castles :units pocket-wall :player :blue})]
     (is (contains? (shape/kill-tiles s :blue) [5 2]) "blue seals the pocket")
     (is (= 2 (get (shape/kill-tiles s :blue) [5 2])) "worth the two units inside")
     (is (empty? (shape/kill-tiles s :red)) "red has nothing to kill")))
 
 (deftest policy-seals-a-pocket
-  (let [s (scenario {:units pocket-wall :player :blue})]
+  (let [s (scenario {:castles pocket-castles :units pocket-wall :player :blue})]
     (is (= [:place [5 2]] (:action (first (policy/candidate-actions s)))))
     (is (= [:place [5 2]] (:action (think s :blue))))))
 
 (deftest policy-escapes-a-pocket
-  (let [s (scenario {:units pocket-wall})
+  (let [s (scenario {:castles pocket-castles :units pocket-wall})
         top (:action (first (policy/candidate-actions s)))]
     (is (= [:place [5 2]] top) "red plugs the gap first")
     (is (= [:place [5 2]] (:action (think s :red))))))
 
 (deftest value-fears-weak-groups
-  (let [free (scenario {:units {[2 2] :red [2 3] :red [12 18] :blue [13 18] :blue}})
-        pocketed (scenario {:units pocket-wall})]
+  (let [free (scenario {:castles pocket-castles :units {[2 2] :red [2 3] :red [12 18] :blue [13 18] :blue}})
+        pocketed (scenario {:castles pocket-castles :units pocket-wall})]
     (is (> (:score-mean (policy/evaluate free :red))
            (:score-mean (policy/evaluate (assoc-in pocketed [:units] (:units pocketed)) :red))))
     (is (< (:score-mean (policy/evaluate pocketed :red))
            (:score-mean (policy/evaluate (update pocketed :units dissoc [3 5] [4 5]) :red)))
         "a looser wall is less bad")))
 
+;; --- cut-offs and castles ---------------------------------------------------
+
+(def ^:private split-board
+  "A red wall down column 10 with a gap at [10 0]; blue's castle is east,
+  two blue units west."
+  {:units (merge (zipmap (for [y (range 1 20)] [10 y]) (repeat :red))
+                 {[3 3] :blue [4 3] :blue [15 15] :blue})
+   :castles {[15 10] :blue [2 17] :red}})
+
+(deftest shape-finds-a-cut-of-any-size
+  (let [s (scenario split-board)]
+    (is (= 2 (get (shape/kill-tiles s :red) [10 0])) "closing the wall cuts off both")
+    (is (= [:place [10 0]] (:action (first (policy/candidate-actions s)))))))
+
+(deftest blue-mends-the-cut
+  (let [s (scenario (assoc split-board :player :blue))]
+    (is (= [:place [10 0]] (:action (think s :blue))))))
+
+(deftest search-takes-a-castle
+  (let [s (scenario {:units {[1 0] :red [8 8] :red [12 12] :blue [13 12] :blue}
+                     :castles {[0 0] :blue [19 19] :red}})]
+    (is (= [:place [0 1]] (:action (first (policy/candidate-actions s)))))
+    (is (= [:place [0 1]] (:action (think s :red))))))
+
+(deftest search-saves-its-castle
+  (let [s (scenario {:units {[1 0] :red [8 8] :red [12 12] :blue [13 12] :blue}
+                     :castles {[0 0] :blue [19 19] :red} :player :blue})]
+    (is (#{[:place [0 1]]} (:action (think s :blue))) "extend from the castle's last side")))
+
 ;; --- buildings: hold what you have ---------------------------------------
 
 (deftest policy-defends-a-narrow-lead
   ;; red holds the farm 1-0; blue sits one step from tying it
-  (let [s (scenario {:units {[4 5] :red [6 6] :blue [15 15] :red [16 2] :blue}
+  (let [s (scenario {:castles pocket-castles :units {[4 5] :red [6 6] :blue [15 15] :red [16 2] :blue}
                      :buildings {[5 5] :farm}})
         top3 (set (map :action (take 3 (policy/candidate-actions s))))]
     (is (= :red (get-in s [:analysis :buildings [5 5] :owner])))
@@ -130,7 +161,7 @@
 (deftest policy-stays-out-of-a-trap
   ;; a farm inside blue's nearly closed pocket: grabbing it from inside dies
   ;; to [5 2]; taking it from the gap itself is safe
-  (let [s (scenario {:units (merge (dissoc pocket-wall [2 2] [2 3]) {[9 9] :red [9 10] :red})
+  (let [s (scenario {:castles pocket-castles :units (merge (dissoc pocket-wall [2 2] [2 3]) {[9 9] :red [9 10] :red})
                      :buildings {[4 2] :farm}})
         inside #{[4 1] [4 3] [3 2]}
         top (:action (first (policy/candidate-actions s)))]
@@ -138,11 +169,11 @@
     (is (not (inside (second (:action (think s :red))))))))
 
 (deftest value-sees-a-group-one-move-from-death
-  (let [base (scenario {:units pocket-wall :player :blue})
-        ;; plugging the gap would not do: blue answers at [6 2] (26 tiles)
-        safe (scenario {:units (merge (dissoc pocket-wall [2 2] [2 3]) {[12 8] :red [12 9] :red})
+  (let [base (scenario {:castles pocket-castles :units pocket-wall :player :blue})
+        ;; plugging the gap would not do: blue answers at [6 2]
+        safe (scenario {:castles pocket-castles :units (merge (dissoc pocket-wall [2 2] [2 3]) {[12 8] :red [12 9] :red})
                         :player :blue})]
-    (is (contains? (shape/kill-tiles (scenario {:units (assoc pocket-wall [5 2] :red) :player :blue}) :blue)
+    (is (contains? (shape/kill-tiles (scenario {:castles pocket-castles :units (assoc pocket-wall [5 2] :red) :player :blue}) :blue)
                    [6 2]))
     (is (< (:score-mean (policy/evaluate base :red))
            (- (:score-mean (policy/evaluate safe :red)) 0.05))

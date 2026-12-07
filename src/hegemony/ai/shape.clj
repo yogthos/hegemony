@@ -8,6 +8,7 @@
   treating one- and two-tile gaps in their unit lines as closed, the way a
   Go player reads a framework."
   (:require [hegemony.rules.board :as board]
+            [hegemony.rules.placement :as placement]
             [hegemony.rules.regions :as regions]))
 
 (defn- blocker-fns [state player]
@@ -159,47 +160,74 @@
   (regions/supply-fn (:buildings state) (get-in state [:analysis :buildings])
                      (or (:castles state) {})))
 
-(defn- passable
-  "boolean-array over tiles: can `owner`'s groups spread through it (own
-  units, and empty tiles that supply them)?"
-  [state supply? owner]
-  (let [b (:board state)
-        w (long (:width b))
-        n (* w (long (:height b)))
-        units (:units state)
-        a (boolean-array n)]
-    (dotimes [i n]
-      (let [c [(rem i w) (quot i w)]]
-        (aset a i (boolean (if-let [u (get units c)]
-                             (= owner (:owner u))
-                             (supply? c owner))))))
-    a))
+(defn- castle-of [state player]
+  (some (fn [[c o]] (when (= o player) c)) (:castles state)))
 
-(defn- flood
-  "Tiles reached from `starts` through `pass`, never entering `blocked`
-  (-1 for none). Fills `order` breadth-first and returns how many were
-  reached, or -1 once past `limit`. `seen` holds a stamp per tile."
-  [w h ^booleans pass starts blocked limit ^longs seen stamp ^longs order]
-  (let [w (long w) h (long h) limit (long limit) stamp (long stamp) blocked (long blocked)]
-    (loop [ss starts tail 0]
-      (if-let [i (first ss)]
-        (do (aset seen (long i) stamp) (aset order tail (long i)) (recur (rest ss) (inc tail)))
-        (loop [head 0 tail tail]
-          (cond
-            (> tail limit) -1
-            (= head tail) tail
-            :else
-            (let [i (aget order head)
-                  x (rem i w)
-                  push (fn [tail j]
-                         (if (and (aget pass j) (not= j blocked) (not= stamp (aget seen j)))
-                           (do (aset seen j stamp) (aset order tail j) (inc tail))
-                           tail))
-                  tail (if (> x 0) (push tail (dec i)) tail)
-                  tail (if (< x (dec w)) (push tail (inc i)) tail)
-                  tail (if (>= i w) (push tail (- i w)) tail)
-                  tail (if (< i (* w (dec h))) (push tail (+ i w)) tail)]
-              (recur (inc head) tail))))))))
+(defn cut-map
+  "Where one `rival` unit would cut `victim`'s units off from their castle.
+  One Tarjan pass from the castle over the tiles that are not the rival's
+  walls (its units, and structures supplying only it). Returns {:disc
+  :cuts}: `disc` is each tile's DFS order (0 for tiles the castle cannot
+  reach) and each cut [u lo hi] says that a unit on empty tile u severs the
+  tiles whose disc lies in [lo, hi). Nil when the victim has no castle."
+  [state victim rival]
+  (when-let [home (castle-of state victim)]
+    (let [b (:board state)
+          w (long (:width b))
+          h (long (:height b))
+          n (* w h)
+          units (:units state)
+          supply? (supply-fn state)
+          [hx hy] home
+          root (+ hx (* w hy))
+          wall (boolean-array n)
+          open (boolean-array n)
+          disc (long-array n)
+          low (long-array n)
+          size (long-array n)
+          timer (volatile! 1)
+          cuts (volatile! (transient []))
+          neighbours (fn [i]
+                       (let [x (rem i w) y (quot i w)]
+                         (cond-> []
+                           (> x 0) (conj (dec i))
+                           (< x (dec w)) (conj (inc i))
+                           (> y 0) (conj (- i w))
+                           (< y (dec h)) (conj (+ i w)))))]
+      (dotimes [i n]
+        (let [c [(rem i w) (quot i w)]]
+          (if-let [u (get units c)]
+            (aset wall i (boolean (= rival (:owner u))))
+            (do (aset wall i (boolean (and (not= i root) (supply? c rival) (not (supply? c victim)))))
+                (aset open i (boolean (not (or (contains? (:buildings state) c)
+                                               (contains? (:castles state) c)))))))))
+      (letfn [(dfs [u parent]
+                (let [t @timer]
+                  (vreset! timer (inc t))
+                  (aset disc u t) (aset low u t) (aset size u 1)
+                  (doseq [v (neighbours u)
+                          :when (and (not (aget wall v)) (not= v parent))]
+                    (if (pos? (aget disc v))
+                      (aset low u (min (aget low u) (aget disc v)))
+                      (do (dfs v u)
+                          (aset low u (min (aget low u) (aget low v)))
+                          (aset size u (+ (aget size u) (aget size v)))
+                          (when (and (not= u root) (aget open u) (>= (aget low v) (aget disc u)))
+                            (vswap! cuts conj! [[(rem u w) (quot u w)]
+                                                (aget disc v) (+ (aget disc v) (aget size v))])))))))]
+        (dfs root -1))
+      {:disc disc :width w :cuts (persistent! @cuts)})))
+
+(defn- disc-of [{:keys [disc width]} [x y]]
+  (aget ^longs disc (+ x (* (long width) y))))
+
+(defn- cutting
+  "Cut tiles in `cm` that sever tile `t`."
+  [cm t]
+  (let [d (disc-of cm t)]
+    (if (zero? d)
+      #{}
+      (into #{} (keep (fn [[u lo hi]] (when (and (<= lo d) (< d hi)) u))) (:cuts cm)))))
 
 (defn- owner-groups [units owners]
   (loop [todo (filter #(owners (get-in units [% :owner])) (keys units))
@@ -220,59 +248,26 @@
           (recur (rest todo) (into seen g) (conj groups [owner g]))))
       groups)))
 
-(def ^:private scan 40)
-(def ^:private hemmed 60)
+(defn- rivals-of [state owner]
+  (into #{} (comp (map :owner) (remove #{owner})) (vals (:units state))))
 
 (defn group-safety
-  "[{:owner :group :area :kills}] for the groups of `owners` (only the one
-  holding `at`, when given): `area` is how many tiles the group reaches
-  (nil past 60), `kills` the empty tiles where one rival unit would leave it
-  30 tiles or fewer, so it dies."
+  "[{:owner :group :kills}] for the groups of `owners` (only the one
+  holding `at`, when given): `kills` the empty tiles where one rival unit
+  would cut the group off from its castle, so it dies."
   ([state owners] (group-safety state owners nil))
   ([state owners at]
-   (let [b (:board state)
-         w (long (:width b))
-         h (long (:height b))
-         n (* w h)
-         units (:units state)
-         supply? (supply-fn state)
-         limit (get-in state [:config :open-region-limit] 30)
-         occupied? (fn [i] (let [c [(rem i w) (quot i w)]]
-                             (or (contains? units c) (contains? (:buildings state) c)
-                                 (contains? (:castles state) c))))
-         seen (long-array n)
-         order (long-array (+ n 4))
-         stamp (volatile! 0)
-         pass-of (memoize #(passable state supply? %))
+   (let [units (:units state)
          groups (cond->> (owner-groups units (set owners))
-                  at (filter (fn [[_ g]] (contains? g at))))]
+                  at (filter (fn [[_ g]] (contains? g at))))
+         maps (memoize (fn [owner] (keep #(cut-map state owner %) (rivals-of state owner))))]
      (vec
        (for [[owner g] groups]
-         (let [pass ^booleans (pass-of owner)
-               starts (map (fn [[x y]] (+ x (* w y))) g)
-               reached (flood w h pass starts -1 hemmed seen (vswap! stamp inc) order)
-               k (min scan (if (neg? reached) hemmed reached))
-               near (vec (for [j (range k) :let [i (aget order j)] :when (not (occupied? i))] i))
-               ;; something must already hem the group in for one unit to close it
-               walled? (some (fn [j]
-                               (let [i (aget order j) x (rem i w)]
-                                 (some #(not (aget pass %))
-                                       (cond-> []
-                                         (> x 0) (conj (dec i))
-                                         (< x (dec w)) (conj (inc i))
-                                         (>= i w) (conj (- i w))
-                                         (< i (* w (dec h))) (conj (+ i w))))))
-                             (range k))
-               kills (if walled?
-                       (into #{}
-                             (comp (filter #(<= 0 (flood w h pass starts % limit seen (vswap! stamp inc) order)))
-                                   (map (fn [i] [(rem i w) (quot i w)])))
-                             near)
-                       #{})]
-           {:owner owner :group g :area (when-not (neg? reached) reached) :kills kills}))))))
+         {:owner owner :group g
+          :kills (into #{} (mapcat #(cutting % (first g))) (maps owner))})))))
 
 (defn kill-tiles
-  "{tile units} where `player` placing a unit encloses rival groups, from
+  "{tile units} where `player` placing a unit cuts rival groups off, from
   `safety` (group-safety over every player) when given."
   ([state player] (kill-tiles state player (group-safety state (distinct (map :owner (vals (:units state)))))))
   ([_state player safety]
@@ -284,51 +279,14 @@
            safety)))
 
 (defn placement-safety
-  "{coord {:size :area :kills}} for the group `player` would form by placing
-  at each of `coords`, read as in group-safety with the unit in place."
+  "{coord {:size :kills}} for the group `player` would form by placing at
+  each of `coords`: its size, and how many tiles a rival could take to cut
+  it off from the castle. A unit on a cut tile removes that cut."
   [state player coords]
-  (let [b (:board state)
-        w (long (:width b))
-        h (long (:height b))
-        n (* w h)
-        units (:units state)
-        supply? (supply-fn state)
-        limit (get-in state [:config :open-region-limit] 30)
-        base ^booleans (passable state supply? player)
-        occupied? (fn [i] (let [c [(rem i w) (quot i w)]]
-                            (or (contains? units c) (contains? (:buildings state) c)
-                                (contains? (:castles state) c))))
-        seen (long-array n)
-        order (long-array (+ n 4))
-        stamp (volatile! 0)
-        nbrs (fn [i] (let [x (rem i w)]
-                       (cond-> []
-                         (> x 0) (conj (dec i))
-                         (< x (dec w)) (conj (inc i))
-                         (>= i w) (conj (- i w))
-                         (< i (* w (dec h))) (conj (+ i w)))))]
+  (let [units (:units state)
+        maps (keep #(cut-map state player %) (rivals-of state player))]
     (into {}
-          (for [[x y :as c] coords]
-            (let [ci (+ x (* w y))
-                  pass ^booleans (aclone base)
-                  _ (aset pass ci true)
-                  ;; the new unit and every friendly unit it joins
-                  group (loop [stack [ci] g #{}]
-                          (if-let [i (peek stack)]
-                            (if (g i)
-                              (recur (pop stack) g)
-                              (recur (into (pop stack)
-                                           (filter #(= player (get-in units [[(rem % w) (quot % w)] :owner])))
-                                           (nbrs i))
-                                     (conj g i)))
-                            g))
-                  occupied? (fn [i] (or (= i ci) (occupied? i)))
-                  reached (flood w h pass group -1 hemmed seen (vswap! stamp inc) order)
-                  k (min scan (if (neg? reached) hemmed reached))
-                  walled? (some (fn [j] (some #(not (aget pass %)) (nbrs (aget order j)))) (range k))
-                  kills (if walled?
-                          (count (filter #(and (not (occupied? %))
-                                               (<= 0 (flood w h pass group % limit seen (vswap! stamp inc) order)))
-                                         (map #(aget order %) (range k))))
-                          0)]
-              [c {:size (count group) :area (when-not (neg? reached) reached) :kills kills}])))))
+          (for [c coords]
+            (let [group (placement/unit-group (assoc units c {:owner player}) c)]
+              [c {:size (count group)
+                  :kills (count (into #{} (mapcat #(disj (cutting % c) c)) maps))}])))))

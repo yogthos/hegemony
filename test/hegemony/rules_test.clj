@@ -187,7 +187,8 @@
 (deftest enclosed-group-is-captured
   (testing "closing a ring kills the group inside even with empty tiles left"
     (let [walls (disj (ring 3 7) [5 3])
-          s (scenario {:units (merge (zipmap walls (repeat :red)) {[5 5] :blue [4 4] :blue})})
+          s (scenario {:units (merge (zipmap walls (repeat :red)) {[5 5] :blue [4 4] :blue})
+                       :castles {[15 15] :blue}})
           r (game/place s [5 3])]
       (is (:ok? r))
       (is (= #{[5 5] [4 4]} (:captured r)))
@@ -195,16 +196,15 @@
       (is (nil? (get-in r [:state :analysis :control [5 5]]))
           "an empty pocket without a structure scores nothing")))
   (testing "the board edge closes a ring too"
-    (let [s (scenario {:units {[0 0] :blue [2 0] :red [2 1] :red [1 2] :red}})
+    (let [s (scenario {:units {[0 0] :blue [2 0] :red [2 1] :red [1 2] :red}
+                       :castles {[15 15] :blue}})
           r (game/place s [0 2])]
       (is (= #{[0 0]} (:captured r)))))
-  (testing "a ring around more than the open-region limit does not capture"
-    (let [walls (disj (ring 2 10) [6 2])
-          s (scenario {:units (merge (zipmap walls (repeat :red)) {[6 6] :blue})})
-          r (game/place s [6 2])]
-      (is (:ok? r))
-      (is (empty? (:captured r)))
-      (is (= :blue (get-in r [:state :units [6 6] :owner]))))))
+  (testing "a seat without a castle is only captured by losing its liberties"
+    (let [walls (disj (ring 3 7) [5 3])
+          s (scenario {:units (merge (zipmap walls (repeat :red)) {[5 5] :blue})})
+          r (game/place s [5 3])]
+      (is (empty? (:captured r))))))
 
 (deftest cut-off-from-castle-is-captured
   (let [;; a red wall down column 10, missing [10 0]
@@ -220,9 +220,6 @@
         (is (:ok? r))
         (is (= #{[3 3] [4 3]} (:captured r)))
         (is (= :blue (get-in r [:state :units [15 15] :owner])))))
-    (testing "a seat with no castle keeps the size limit only"
-      (let [r (game/place (scenario {:units units}) [10 0])]
-        (is (empty? (:captured r)))))
     (testing "placing on the far side of a closed wall is suicide"
       (let [closed (scenario {:units (assoc (zipmap (conj wall [10 0]) (repeat :red))
                                             [15 15] :blue)
@@ -231,8 +228,53 @@
         (is (not (:ok? r)))
         (is (= :suicide (:reason r)))))))
 
+(deftest mixed-walls-do-not-enclose
+  (let [;; column 10 walled by red above, green below
+        wall (merge (zipmap (for [y (range 0 10)] [10 y]) (repeat :red))
+                    (zipmap (for [y (range 11 20)] [10 y]) (repeat :green)))
+        s (scenario {:players 3
+                     :units (assoc wall [3 3] :blue [15 15] :blue)
+                     :castles {[15 10] :blue}})
+        r (game/place s [10 10])]
+    (is (:ok? r))
+    (is (empty? (:captured r)))
+    (is (= :blue (get-in r [:state :units [3 3] :owner])))))
+
+(deftest surrounded-castle-eliminates
+  (testing "taking the castle's last free side puts its seat out"
+    (let [s (scenario {:units {[1 0] :red [3 3] :red [12 12] :blue [13 12] :blue}
+                       :castles {[0 0] :blue [19 19] :red}})
+          r (game/place s [0 1])
+          s' (:state r)]
+      (is (:ok? r))
+      (is (= #{[12 12] [13 12]} (:captured r)) "every unit of the seat goes")
+      (is (contains? (:out s') :blue))
+      (is (= :red (:winner s')))
+      (is (= :elimination (:victory s')))))
+  (testing "units beside the castle add their free tiles to its own"
+    (let [s (scenario {:units {[1 0] :red [0 1] :blue}
+                       :castles {[0 0] :blue [19 19] :red}})
+          r (game/place s [1 1])]
+      (is (:ok? r))
+      (is (not (contains? (:out (:state r)) :blue)) "[0 2] is still open")
+      (let [r2 (game/place (assoc-in (:state r) [:turn :player] :red) [0 2])]
+        (is (contains? (:out (:state r2)) :blue)))))
+  (testing "a seat may not fill its own castle's last free side"
+    (let [s (scenario {:units {[1 0] :red [1 1] :red [0 2] :red}
+                       :castles {[0 0] :blue [19 19] :red} :player :blue})
+          r (game/place s [0 1])]
+      (is (not (:ok? r)))
+      (is (= :suicide (:reason r))))))
+
+(deftest a-standing-castle-keeps-its-seat
+  (let [s (scenario {:units {[3 3] :red} :castles {[0 0] :blue [19 19] :red} :player :blue})
+        s' (game/end-turn (assoc-in s [:board :initial-player] :red))]
+    (is (not (contains? (:out s') :blue)) "no units, but the castle stands")
+    (is (nil? (:winner s')))))
+
 (deftest placing-inside-an-enemy-enclosure-is-refused
-  (let [s (scenario {:units (zipmap (ring 3 7) (repeat :red)) :player :blue})
+  (let [s (scenario {:units (zipmap (ring 3 7) (repeat :red)) :player :blue
+                     :castles {[15 15] :blue}})
         r (game/place s [5 5])]
     (is (not (:ok? r)))
     (is (= :suicide (:reason r)))))
@@ -354,18 +396,23 @@
     (is (= [1 1 1 1 2] (map :round seen)))))
 
 (deftest seats-without-units-drop-out-at-round-end
-  (let [s (scenario {:players 3 :units {[3 3] :red [9 9] :blue}
-                     :castles {[0 10] :green} :player :blue})
-        s' (game/end-turn s)]
-    (is (= #{:green} (:out s')))
-    (is (nil? (:winner s')))
-    (is (= :red (get-in s' [:turn :player])))
-    (testing "the ruined castle no longer blocks anyone's domain"
-      (let [s (scenario {:players 3 :units (merge (zipmap (ring 2 14) (repeat :red)) {[19 19] :blue})
-                         :castles {[8 8] :green} :player :blue})]
-        (is (= :foreign-castle (:reason (first (filter #(and (= :red (:player %)) (contains? (:tiles %) [8 8]))
-                                                        (get-in s [:analysis :regions]))))))
-        (is (contains? (controlled (game/end-turn s) :red) [8 8]))))))
+  (testing "a seat with no castle and no units is out when the round ends"
+    (let [s (scenario {:players 3 :units {[3 3] :red [9 9] :blue} :player :blue})
+          s' (game/end-turn s)]
+      (is (= #{:green} (:out s')))
+      (is (nil? (:winner s')))
+      (is (= :red (get-in s' [:turn :player])))))
+  (testing "a fallen castle is a ruin that no longer blocks anyone's domain"
+    (let [s (scenario {:players 3
+                       :units (merge (zipmap (ring 2 14) (repeat :red))
+                                     {[7 8] :red [9 8] :red [8 7] :red [19 19] :blue})
+                       :castles {[8 8] :green [0 19] :blue}})
+          r (game/place s [8 9])]
+      (is (:ok? r))
+      (is (= #{:green} (:fallen r)))
+      (is (= #{:green} (get-in r [:state :out])))
+      (is (nil? (get-in r [:state :winner])) "blue is still in")
+      (is (contains? (controlled (:state r) :red) [8 8])))))
 
 ;; --- Domaine mechanics -------------------------------------------------------
 

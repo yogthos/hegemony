@@ -39,46 +39,83 @@
           (recur (next coords) (into visited group) (conj groups group))))
       groups)))
 
-(defn- enclosure
-  "Tiles `owner` can reach from `group` without crossing enemy units or
-  buildings that give it no supply, when the group is enclosed: it reaches
-  at most `limit` tiles, or `home` (the owner's castle) is given and out of
-  reach. Nil when the group is free."
-  [board units supply? owner group limit home]
-  (loop [pending (vec group)
-         seen (set group)]
-    (cond
-      (and (> (count seen) limit) (or (nil? home) (contains? seen home))) nil
-      (empty? pending) (when (or (<= (count seen) limit) (not (contains? seen home))) seen)
-      :else
-      (let [current (peek pending)
-            next (remove (fn [c]
-                           (or (contains? seen c)
-                               (if-let [u (get units c)]
-                                 (not= owner (:owner u))
-                                 (not (supply? c owner)))))
-                         (board/neighbors board current))]
-        (recur (into (pop pending) next) (into seen next))))))
+(defn- reach
+  "Tiles reachable from `start` without entering a `blocked?` tile, as a
+  boolean array indexed x + w*y."
+  ^booleans [board start blocked?]
+  (let [w (long (:width board))
+        h (long (:height board))
+        seen (boolean-array (* w h))
+        [sx sy] start]
+    (aset seen (+ sx (* w sy)) true)
+    (loop [stack [(+ sx (* w sy))]]
+      (if-let [j (peek stack)]
+        (let [j (long j)
+              x (rem j w)
+              y (quot j w)
+              nexts (cond-> []
+                      (> x 0) (conj (dec j))
+                      (< x (dec w)) (conj (inc j))
+                      (> y 0) (conj (- j w))
+                      (< y (dec h)) (conj (+ j w)))
+              fresh (filterv (fn [i] (and (not (aget seen i))
+                                          (not (blocked? [(rem i w) (quot i w)]))))
+                             nexts)]
+          (doseq [i fresh] (aset seen i true))
+          (recur (into (pop stack) fresh)))
+        seen))))
+
+(defn with-castle
+  "`units` with `player`'s castle at `home` standing in as one of their
+  units, so it joins the groups beside it and shares their liberties."
+  [units player home]
+  (if home (assoc units home {:owner player :castle? true}) units))
+
+(defn castle-fallen?
+  "Whether `player`'s castle at `home` and the units joined to it have no
+  liberties left."
+  [board units supply? player home]
+  (boolean
+    (and home
+         (let [us (with-castle units player home)]
+           (empty? (liberties board us supply? (unit-group us home)))))))
+
+(defn cut-off
+  "`player`'s units that one rival walls away from their castle at `home`:
+  for each rival, the tiles reachable from the castle without crossing that
+  rival's units or the structures supplying only them (its castle, the
+  buildings it holds); every unit of `player` outside them. Walls of mixed
+  colours do not cut anything off. Nil `home` cuts nothing."
+  [board units supply? player home]
+  (if-not home
+    #{}
+    (let [w (long (:width board))
+          own (into [] (keep (fn [[c u]] (when (= player (:owner u)) c))) units)
+          rivals (into #{} (comp (map :owner) (remove #{player})) (vals units))]
+      (into #{}
+            (mapcat (fn [rival]
+                      (let [wall? (fn [c]
+                                    (if-let [u (get units c)]
+                                      (= rival (:owner u))
+                                      (and (not= c home)
+                                           (supply? c rival)
+                                           (not (supply? c player)))))
+                            seen (reach board home wall?)]
+                        (remove (fn [[x y]] (aget seen (+ x (* w y)))) own))))
+            rivals))))
 
 (defn dead-units
   "Coordinates of `player`'s units that must be removed: every group with
-  no liberties, and every group enclosed by the enemy, i.e. one that can
-  reach at most `limit` tiles, or not its castle `home`, without crossing
-  enemy units. A nil `limit` checks liberties only; a nil `home` (no
-  castle) checks the size limit only."
-  ([board units supply? player limit] (dead-units board units supply? player limit nil))
-  ([board units supply? player limit home]
-   (loop [groups (filter #(= player (get-in units [(first %) :owner])) (all-groups units))
-          settled #{}
-          dead #{}]
-     (if-let [g (first groups)]
-       (if (contains? settled (first g))
-         (recur (rest groups) settled dead)
-         (if (empty? (liberties board units supply? g))
-           (recur (rest groups) (into settled g) (into dead g))
-           (if-let [area (and limit (enclosure board units supply? player g limit home))]
-             ;; every one of the player's units in the pocket shares its fate
-             (let [inside (filter #(= player (get-in units [% :owner])) area)]
-               (recur (rest groups) (into settled inside) (into dead inside)))
-             (recur (rest groups) (into settled g) dead))))
-       dead))))
+  no liberties (the castle at `home` counting as one of their units), and
+  every unit one rival has cut off from the castle. A nil `home` checks
+  liberties only."
+  ([board units supply? player] (dead-units board units supply? player nil))
+  ([board units supply? player home]
+   (let [us (with-castle units player home)
+         breathless (into #{}
+                          (comp (filter #(= player (get-in us [(first %) :owner])))
+                                (remove #(contains? % home))
+                                (filter #(empty? (liberties board us supply? %)))
+                                cat)
+                          (all-groups us))]
+     (into breathless (cut-off board units supply? player home)))))

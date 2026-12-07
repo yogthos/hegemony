@@ -42,7 +42,6 @@
    ;; home sites lie within this many steps of the castle; contested ones
    ;; at least `contested` steps from every castle
    :fairness {:radius 5 :contested 5}
-   :open-region-limit 30
    ;; komi: extra placements on the first turn of every seat after the first
    :second-player-bonus 3
    ;; points to dominate, by player count (tuned by self-play once held

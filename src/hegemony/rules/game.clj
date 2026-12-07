@@ -237,10 +237,12 @@
       :else nil)))
 
 (defn- eliminate
-  "Seats left with no units at the end of a round are out; their castles
-  remain as ruins that anyone may enclose."
+  "Seats without a castle left with no units at the end of a round are
+  out. (A seat with a castle is out only when the castle falls.) Castles
+  of fallen seats remain as ruins that anyone may enclose."
   [state]
-  (let [gone (filter #(zero? (unit-count state %)) (active-players state))]
+  (let [castled (set (vals (:castles state)))
+        gone (filter #(and (not (castled %)) (zero? (unit-count state %))) (active-players state))]
     (if (seq gone)
       (recompute (update state :out (fnil into #{}) gone))
       state)))
@@ -369,29 +371,54 @@
 
 ;; --- actions ---------------------------------------------------------------
 
+(defn home
+  "`player`'s castle, or nil."
+  [state player]
+  (some (fn [[c o]] (when (= o player) c)) (:castles state)))
+
 (defn- resolve-captures
   "Apply captures after `player` changes the board to `units` and
-  `buildings`. Every other player's dead groups go first, as in Go; then
-  the player's own. A group cut off from its castle is dead, as is one
-  hemmed into a small pocket. Checks the whole board, since a building changing
-  hands can cost a distant group its liberty."
+  `buildings`. Every other player's losses go first, as in Go; then the
+  player's own. A seat whose castle has no liberties left falls with all
+  its units; otherwise groups without liberties die, as do units one rival
+  has walled off from their castle. Checks the whole board, since a
+  building changing hands can cost a distant group its liberty."
   [state units buildings player]
   (let [b (:board state)
-        limit (get-in state [:config :open-region-limit])
         castles (:castles state {})
         supply-for (fn [us] (regions/supply-fn buildings
                                                (regions/building-control
                                                  b us buildings #(strength state %))
                                                castles))
-        home (fn [p] (some (fn [[c o]] (when (= o p) c)) castles))
-        others (remove #{player} (players state))
-        enemy-dead (into #{} (mapcat #(placement/dead-units b units (supply-for units) % limit (home %)))
-                         others)
+        owned (fn [us p] (into #{} (keep (fn [[c u]] (when (= p (:owner u)) c))) us))
+        losses (fn [us p]
+                 (let [supply? (supply-for us)
+                       h (home state p)]
+                   (if (placement/castle-fallen? b us supply? p h)
+                     {:fallen? true :dead (owned us p)}
+                     {:dead (placement/dead-units b us supply? p h)})))
+        others (remove #{player} (active-players state))
+        enemy (into {} (map (fn [p] [p (losses units p)])) others)
+        enemy-dead (into #{} (mapcat :dead) (vals enemy))
         remaining (apply dissoc units enemy-dead)
-        own-dead (placement/dead-units b remaining (supply-for remaining) player limit (home player))]
-    {:units (apply dissoc remaining own-dead)
+        own (losses remaining player)]
+    {:units (apply dissoc remaining (:dead own))
      :captured enemy-dead
-     :own-dead own-dead}))
+     :fallen (into #{} (keep (fn [[p l]] (when (:fallen? l) p))) enemy)
+     :own-dead (:dead own)
+     :own-fallen? (:fallen? own)}))
+
+(defn- fall
+  "Seats in `fallen` are out; with one seat left it wins."
+  [state fallen]
+  (if (empty? fallen)
+    state
+    (let [state' (-> state
+                     (update :out (fnil into #{}) fallen)
+                     (update :history conj [:fall fallen]))
+          active (active-players state')]
+      (cond-> state'
+        (= 1 (count active)) (assoc :winner (first active) :victory :elimination)))))
 
 (defn place
   "Place the current player's unit at `coord`."
@@ -401,14 +428,18 @@
       {:ok? false :reason reason :state state}
       (let [result (resolve-captures state (assoc (:units state) coord {:owner player})
                                      (:buildings state) player)]
-        (if (contains? (:own-dead result) coord)
+        (if (or (:own-fallen? result) (contains? (:own-dead result) coord))
           {:ok? false :reason :suicide :state state}
           (let [state' (-> state
                            (assoc :units (:units result))
                            (update :history conj [:place player coord (:captured result)])
+                           (fall (:fallen result))
                            recompute)
-                {:keys [state turn-ended?]} (finish-placement state')]
-            {:ok? true :state state :captured (:captured result) :turn-ended? turn-ended?}))))))
+                {:keys [state turn-ended?]} (if (:winner state')
+                                              {:state state' :turn-ended? true}
+                                              (finish-placement state'))]
+            {:ok? true :state state :captured (:captured result) :fallen (:fallen result)
+             :turn-ended? turn-ended?}))))))
 
 (defn apply-action
   "[:place c] | [:end-turn] → result map with :state."
