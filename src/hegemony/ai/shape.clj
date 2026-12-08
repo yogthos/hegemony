@@ -163,30 +163,44 @@
                         (some blocked? (board/neighbors b %))))
           (board/coords b))))
 
+(defn- frameworks
+  "Areas `player` has nearly enclosed: closed by their units and castle,
+  the board edge and short gaps, holding no rival castle and at most two
+  stray rival units (they can still be shut in and killed). Each as
+  {:area :value :gaps}, `value` what it would score (land-value) less 30%
+  per stray, `gaps` the gap tiles on its edge."
+  [state player]
+  (let [b (:board state)
+        {:keys [blocked? rival?]} (blocker-fns state player)
+        kinds (tile-kinds state)
+        out (or (:out state) #{})
+        rival-castle? (fn [c] (let [o (get (:castles state) c)] (and o (not= o player) (not (out o)))))
+        gap-set (gaps state player)
+        closed? #(or (blocked? %) (contains? gap-set %))]
+    (keep (fn [area]
+            (let [rivals (count (filter rival? area))]
+              (when (and (<= rivals (min 2 (quot (count area) 25)))
+                         (not-any? rival-castle? area))
+                (let [[grass woods farms mills mines] (apply map + [0 0 0 0 0] (map kinds area))
+                      v (* (- 1.0 (* 0.3 rivals)) (land-value state grass woods farms mills mines))]
+                  (when (pos? v)
+                    {:area area :value v
+                     :gaps (into #{} (comp (mapcat #(board/neighbors b %)) (filter gap-set)) area)})))))
+          (regions/components b closed?))))
+
 (defn potential
-  "What `player` has nearly enclosed would score: areas closed by their
-  units, the board edge and short gaps, holding no rival and at most `cap`
-  tiles, valued as domains (land-value)."
-  ([state player] (potential state player 150))
-  ([state player cap]
-   (let [b (:board state)
-         {:keys [blocked? rival?]} (blocker-fns state player)
-         kinds (tile-kinds state)
-         gap-set (gaps state player)
-         closed? #(or (blocked? %) (contains? gap-set %))]
-     (reduce (fn [total area]
-               (let [size (count area)
-                     rivals (count (filter rival? area))
-                     ;; a stray rival or two in a large area can still be
-                     ;; shut in a small pocket and killed
-                     tolerated (quot size 25)]
-                 (if (or (> size cap) (> rivals tolerated))
-                   total
-                   (let [[grass woods farms mills mines] (apply map + [0 0 0 0 0] (map kinds area))]
-                     (+ total (* (- 1.0 (* 0.3 rivals))
-                                 (land-value state grass woods farms mills mines)))))))
-             0.0
-             (regions/components b closed?)))))
+  "What `player` has nearly enclosed would score (see frameworks)."
+  [state player]
+  (reduce + 0.0 (map :value (frameworks state player))))
+
+(defn framework-gaps
+  "{tile value}: gaps in `player`'s nearly closed walls, each worth the
+  land it would let them wall off. A rival unit in any one of them breaks
+  that wall."
+  [state player]
+  (reduce (fn [m {:keys [value gaps]}]
+            (reduce #(update %1 %2 (fnil max 0.0) value) m gaps))
+          {} (frameworks state player)))
 
 ;; --- enclosure reading -------------------------------------------------------
 

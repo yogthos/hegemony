@@ -172,7 +172,8 @@
     {:closers (shape/closers state player)
      :gaps (shape/gaps state player)
      :rival-closers (apply merge-with max {} (map #(shape/closers state %) enemies))
-     :rival-gaps (into #{} (mapcat #(shape/gaps state %)) enemies)}))
+     ;; gaps in rival walls, by the land each would let them wall off
+     :rival-gaps (apply merge-with max {} (map #(shape/framework-gaps state %) enemies))}))
 
 (defn- threatened-domains
   "Own domains whose strongest siege is at least their garrison: they need
@@ -187,7 +188,7 @@
                          (game/opponents state player))))
             (get-in state [:analysis :domains]))))
 
-(defn- placement-scores [state player {:keys [closers gaps rival-gaps]}]
+(defn- placement-scores [state player {:keys [closers gaps rival-closers rival-gaps]}]
   (let [b (:board state)
         units (:units state)
         analysis (:analysis state)
@@ -291,7 +292,9 @@
                   (* 6.0 (get warmth coord 0.0))
                   (* 1.2 (get closers coord 0))
                   (if (contains? gaps coord) 3.0 0.0)
-                  (if (contains? rival-gaps coord) 1.0 0.0)
+                  ;; stop a rival walling off land: their last gap first
+                  (* 1.0 (get rival-closers coord 0))
+                  (* 0.5 (min 120.0 (get rival-gaps coord 0.0)))
                   inside
                   bld
                   (* 1.5 (min own-adj 2))

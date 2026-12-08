@@ -194,6 +194,26 @@
     (doseq [[c v] sa :when c]
       (is (= v (get sb (rot c))) (pr-str c)))))
 
+(defn- half-wall
+  "A red wall across row 10 with gaps at the given columns; red's castle
+  and a farm on its side, blue's castle and a unit on the other."
+  [gaps]
+  {:units (merge (zipmap (for [x (range 20) :when (not (contains? (set gaps) x))] [x 10]) (repeat :red))
+                 {[9 16] :blue [10 16] :blue})
+   :castles {[10 2] :red [9 17] :blue}
+   :buildings {[5 5] :farm [14 14] :farm}
+   :player :blue})
+
+(deftest blue-plugs-the-last-gap
+  (let [s (scenario (half-wall [4]))]
+    (is (= [:place [4 10]] (:action (first (policy/candidate-actions s)))) "the policy sees it")
+    (is (= [:place [4 10]] (:action (think s :blue))))))
+
+(deftest blue-breaks-a-wall-with-two-gaps
+  (let [s (scenario (half-wall [4 15]))
+        top (second (:action (think s :blue)))]
+    (is (#{[4 10] [15 10]} top) (pr-str top))))
+
 ;; --- buildings: hold what you have ---------------------------------------
 
 (deftest policy-defends-a-narrow-lead
