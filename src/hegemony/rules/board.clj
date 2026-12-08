@@ -42,8 +42,10 @@
    ;; home sites lie within this many steps of the castle; contested ones
    ;; at least `contested` steps from every castle
    :fairness {:radius 5 :contested 5}
-   ;; komi: extra placements on the first turn of every seat after the first
-   :second-player-bonus 3
+   ;; komi: extra placements on the first turn of every seat after the first.
+   ;; None needed since castles close walls and the AI stops rival walls:
+   ;; self-play without it, the first player won 12 of 32
+   :second-player-bonus 0
    ;; points to dominate, by player count (self-play under domain-only
    ;; scoring: at 150 most games ran to the round limit, at 100 a fifth did)
    :victory-points {2 100 3 80 4 60}

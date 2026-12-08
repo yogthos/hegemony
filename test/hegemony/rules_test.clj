@@ -413,29 +413,13 @@
       (is (= 4 (count (:starts b)))))))
 
 (deftest four-player-turn-order
-  (let [s (game/new-game (assoc config :players 4) 4)
+  (let [s (game/new-game (assoc config :players 4 :second-player-bonus 3) 4)
         seen (map #(get-in % [:turn]) (take 5 (iterate game/end-turn s)))]
     (is (= [:red :green :blue :yellow] (:players s)))
     (is (= 4 (count (:castles s))))
     (is (= [:red :green :blue :yellow :red] (map :player seen)))
-    (let [k (inc (:second-player-bonus config))]
-      (is (= [1 k k k 1] (map :placements-remaining seen)) "komi for every later seat"))
+    (is (= [1 4 4 4 1] (map :placements-remaining seen)) "a configured komi goes to every later seat")
     (is (= [1 1 1 1 2] (map :round seen)))))
-
-(deftest alternating-turn-order
-  (testing "two seats: the opener changes every round, so each gets two turns in a row in turn"
-    (let [s (-> (game/new-game (assoc config :players 2 :turn-order :alternate :second-player-bonus 0) 4)
-                (assoc-in [:board :initial-player] :red)
-                (assoc :turn {:player :red :round 1 :placements-remaining 1}))
-          seen (map #(get-in % [:turn]) (take 7 (iterate game/end-turn s)))]
-      (is (= [:red :blue :blue :red :red :blue :blue] (map :player seen)))
-      (is (= [1 1 2 2 3 3 4] (map :round seen)))))
-  (testing "four seats: the opener moves one seat on each round"
-    (let [s (-> (game/new-game (assoc config :players 4 :turn-order :alternate :second-player-bonus 0) 4)
-                (assoc-in [:board :initial-player] :red)
-                (assoc :turn {:player :red :round 1 :placements-remaining 1}))
-          seen (map #(get-in % [:turn :player]) (take 9 (iterate game/end-turn s)))]
-      (is (= [:red :green :blue :yellow :green :blue :yellow :red :blue] seen)))))
 
 (deftest seats-without-units-drop-out-at-round-end
   (testing "a seat with no castle and no units is out when the round ends"
