@@ -203,11 +203,18 @@
   (or (first (keep-indexed (fn [i y] (when (= x y) i)) xs)) -1))
 
 (defn- turn-order
-  "Active seats starting from the round's first player."
+  "Active seats starting from the round's first player. With `:turn-order
+  :alternate` the opener moves one seat on every round, so no seat keeps
+  the first move; otherwise it is the game's first player, or whoever is
+  behind once a year has turned."
   [state]
   (let [ps (players state)
-        initial (or (:lead state) (get-in state [:board :initial-player]))
-        i (max 0 (index-of ps initial))
+        alternate? (= :alternate (get-in state [:config :turn-order]))
+        initial (if alternate?
+                  (get-in state [:board :initial-player])
+                  (or (:lead state) (get-in state [:board :initial-player])))
+        i (cond-> (max 0 (index-of ps initial))
+            alternate? (-> (+ (dec (get-in state [:turn :round] 1))) (mod (count ps))))
         out (or (:out state) #{})]
     (into [] (remove out) (concat (drop i ps) (take i ps)))))
 
@@ -316,13 +323,13 @@
           result (when completing-round? (round-result state'))]
       (if result
         (assoc state' :winner (first result) :victory (second result))
-        (let [order' (turn-order state')
+        (let [round (get-in state [:turn :round])
+              round' (cond-> round completing-round? inc)
+              order' (turn-order (assoc-in state' [:turn :round] round'))
               idx (index-of order' player)
               next-player (if (and (not completing-round?) (>= idx 0) (< (inc idx) (count order')))
                             (nth order' (inc idx))
                             (first order'))
-              round (get-in state [:turn :round])
-              round' (cond-> round completing-round? inc)
               ;; komi: every seat after the first gets extra placements on
               ;; its first turn
               bonus (if (and (= 1 round') (not= next-player (first order')))

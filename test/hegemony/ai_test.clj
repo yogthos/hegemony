@@ -13,7 +13,9 @@
          [x y])))
 
 (defn- think [state _player & [opts]]
-  (search/run state (merge {:seed 3 :max-iterations 60} opts)))
+  ;; a time limit no test reaches, so the playout count alone decides and a
+  ;; busy machine cannot change the answer
+  (search/run state (merge {:seed 3 :max-iterations 60 :max-time-ms 600000} opts)))
 
 (deftest search-takes-a-capture
   (let [s (scenario {:units {[5 5] :blue [4 5] :red [6 5] :red [5 4] :red

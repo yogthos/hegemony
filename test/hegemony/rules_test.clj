@@ -422,6 +422,21 @@
       (is (= [1 k k k 1] (map :placements-remaining seen)) "komi for every later seat"))
     (is (= [1 1 1 1 2] (map :round seen)))))
 
+(deftest alternating-turn-order
+  (testing "two seats: the opener changes every round, so each gets two turns in a row in turn"
+    (let [s (-> (game/new-game (assoc config :players 2 :turn-order :alternate :second-player-bonus 0) 4)
+                (assoc-in [:board :initial-player] :red)
+                (assoc :turn {:player :red :round 1 :placements-remaining 1}))
+          seen (map #(get-in % [:turn]) (take 7 (iterate game/end-turn s)))]
+      (is (= [:red :blue :blue :red :red :blue :blue] (map :player seen)))
+      (is (= [1 1 2 2 3 3 4] (map :round seen)))))
+  (testing "four seats: the opener moves one seat on each round"
+    (let [s (-> (game/new-game (assoc config :players 4 :turn-order :alternate :second-player-bonus 0) 4)
+                (assoc-in [:board :initial-player] :red)
+                (assoc :turn {:player :red :round 1 :placements-remaining 1}))
+          seen (map #(get-in % [:turn :player]) (take 9 (iterate game/end-turn s)))]
+      (is (= [:red :green :blue :yellow :green :blue :yellow :red :blue] seen)))))
+
 (deftest seats-without-units-drop-out-at-round-end
   (testing "a seat with no castle and no units is out when the round ends"
     (let [s (scenario {:players 3 :units {[3 3] :red [9 9] :blue} :player :blue})
@@ -452,6 +467,15 @@
     (let [s (scenario {:units (merge (zipmap (ring 3 7) (repeat :red)) {[19 19] :blue})
                        :castles {[5 5] :blue}})]
       (is (empty? (controlled s :red))))))
+
+(deftest a-castle-is-part-of-its-owners-wall
+  (let [walls (-> (zipmap (ring 3 7) (repeat :red)) (dissoc [5 3]) (assoc [19 19] :blue))
+        s (scenario {:units walls :castles {[5 3] :red [15 15] :blue} :buildings {[5 5] :farm}})
+        d (first (filter #(= :red (:owner %)) (get-in s [:analysis :domains])))]
+    (is d "the ring closes through the castle")
+    (is (= 9 (count (:tiles d))))
+    (is (= {:land (+ 8 5) :buildings 3 :kills 0} (game/score-parts s :red))
+        "8 farmland, the castle beside it, the farm")))
 
 (deftest scoring-counts-content
   (let [ring-units (merge (zipmap (ring 2 14) (repeat :red)) {[19 19] :blue})
