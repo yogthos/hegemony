@@ -50,14 +50,9 @@
 
 (def ^:private kind-names {:farm "farms" :mine "mines" :lumber-mill "lumber mills"})
 
-(defn- paying [yields season]
-  (for [k [:farm :mine :lumber-mill]
-        :let [n (get-in yields [k season] 0)] :when (pos? n)]
-    (str (kind-names k) " bank " n " a round")))
-
 (defn season-note
   "What the season pays now (its length is in the turn banner)."
-  [{:keys [season season-rules season-left yields winter-supply? woods-shelter]}]
+  [{:keys [season season-rules season-left winter-supply? woods-shelter]}]
   (if (or (nil? season) (= :off season-rules))
     ""
     (let [parts (cond
@@ -66,13 +61,9 @@
                      "groups not beside your castle or in woods freeze when winter ends"
                      "groups not beside your castle freeze when winter ends")]
                   :else
-                  (cond-> []
-                    (not= :stores season-rules) (conj (harvest-notes season))
-                    (not= :harvest season-rules) (into (paying yields season))))
-          text (if (seq parts) (str/join ", " parts) "nothing to bank")]
+                  [(harvest-notes season)])
+          text (str/join ", " parts)]
       (str (str/upper-case (subs text 0 1)) (subs text 1)))))
-
-(def ^:private kind-plural {:farm "farms" :mine "mines" :lumber-mill "lumber mills"})
 
 (def panel-chars
   "Characters that fit on a line of a player panel."
@@ -94,7 +85,7 @@
   the points come from, then buffs and supplies run together. Building
   counts are only present for the viewer, so the armament hint shows on
   their own panel."
-  [player {:keys [armed? income points monopolies out? mines mills stores cold parts]}
+  [player {:keys [armed? income points out? mines mills cold parts]}
    {:keys [mode human-color target] :as options}]
   (let [who (cond (not= :ai mode) ""
                   (= player human-color) "  (you)"
@@ -105,15 +96,13 @@
         buffs (cond-> []
                 armed? (conj "Armed")
                 (and income (> income 1)) (conj (str income " units a turn"))
-                (seq monopolies) (conj (str "Monopoly: " (str/join ", " (map kind-plural (sort monopolies)))))
-                (and (nil? parts) stores (pos? stores)) (conj (str "Stores " stores))
                 (and cold (pos? cold)) (conj (str cold " will freeze"))
                 hint (conj hint))]
     {:title (str (str/upper-case (name player)) who (when out? "  -  out"))
      :points (str (or points 0) " / " target)
      :lines (cond-> []
               parts (conj (str "Land " (:land parts 0) "  ·  Buildings " (:buildings parts 0)
-                               "  ·  Stores " (:stores parts 0)))
+                               "  ·  Kills " (:kills parts 0)))
               (seq buffs) (into (pack buffs "  ·  " panel-chars)))}))
 
 ;; --- camera ------------------------------------------------------------------
@@ -169,23 +158,20 @@
 
 (defn- building-gifts
   "Tooltip lines on what a building of `kind` is worth and gives."
-  [{:keys [scoring season-rules yields]} kind]
-  (let [{:keys [building monopoly monopoly-size]} scoring
-        rules (or season-rules :off)
-        kind-name (str/lower-case (building-names kind))]
+  [{:keys [scoring season-rules]} kind]
+  (let [{:keys [building farmland lumber]} scoring
+        rules (or season-rules :off)]
     (cond-> []
-      building (conj (str building " points while held"
-                          (when monopoly
-                            (str ", +" monopoly " with "
-                                 (if (= 2 monopoly-size) "a second " (str monopoly-size " of each "))
-                                 kind-name))))
+      building (conj (str building " points inside your domain"
+                          (case kind
+                            :farm (when farmland (str ", its grass " farmland " a tile"))
+                            :lumber-mill (when lumber (str ", its woods " lumber " a tile"))
+                            nil)))
       (not= :off rules)
       (into (for [[season label] season-names
-                  :let [gift (when (not= :stores rules) (get-in harvest-gifts [kind season]))
-                        bank (when (not= :harvest rules) (get-in yields [kind season]))
-                        parts (cond-> [] gift (conj gift) (and bank (pos? bank)) (conj (str "banks " bank " a round")))]
-                  :when (seq parts)]
-              (str label ": " (str/join ", " parts)))))))
+                  :let [gift (get-in harvest-gifts [kind season])]
+                  :when gift]
+              (str label ": " gift))))))
 
 (defn tip-lines
   "Lines for the tooltip over `coord`, or nil when there is nothing to say
@@ -208,8 +194,8 @@
           castle (conj (str (cap (:owner castle)) " castle" (when (:ruin? castle) " (ruin)")))
           unit (conj (str (cap (:owner unit)) " unit"))
           (:cold? unit) (conj "will freeze when winter ends")
-          domain (conj (str (cap (:owner domain)) " domain  ·  " (:size domain) " tiles, garrison "
-                            (:garrison domain)))
+          domain (conj (str (cap (:owner domain)) " domain  ·  " (:size domain) " tiles, land worth "
+                            (:land domain 0) ", garrison " (:garrison domain)))
           (and land (not domain) (not unit) (not b) (not castle)) (conj (str (cap land) " land"))
           (and (= :group (:woods-shelter view)) (contains? (:woods view) coord))
           (conj "Woods  ·  keeps a group in it warm"))))))

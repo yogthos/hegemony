@@ -25,35 +25,73 @@
      :empty? (fn [c] (not (or (contains? units c) (contains? buildings c)
                               (contains? castles c))))}))
 
+(defn- land-value
+  "What a piece of land would score as a domain, from its counts: grass
+  is farmland with a farm in it, woods lumber with a mill, and each
+  building scores itself (see game/domain-land)."
+  [state grass woods farms mills mines]
+  (let [{:keys [farmland lumber building]}
+        (merge (:scoring board/default-config) (get-in state [:config :scoring]))]
+    (+ (if (pos? farms) (* farmland grass) 0)
+       (if (pos? mills) (* lumber woods) 0)
+       (* building (+ farms mills mines)))))
+
+(defn- tile-kinds
+  "Per-tile counts closers and potential add up: [grass woods farm mill mine]."
+  [state]
+  (let [woods (get-in state [:board :woods] #{})
+        terrain (get-in state [:board :terrain])
+        buildings (:buildings state)
+        castles (or (:castles state) {})]
+    (fn [c]
+      (if-let [k (get-in buildings [c :kind])]
+        [0 0 (if (= :farm k) 1 0) (if (= :lumber-mill k) 1 0) (if (= :mine k) 1 0)]
+        (cond
+          (contains? castles c) [0 0 0 0 0]
+          (woods c) [0 1 0 0 0]
+          (= :plain (terrain c)) [1 0 0 0 0]
+          :else [0 0 0 0 0])))))
+
+;; aggregate fields per tile in closers: size, rivals, structures, then
+;; the tile-kinds counts
+(def ^:private fields 8)
+
 (defn closers
   "{coord gain} for empty tiles where `player` placing a blocking piece
   splits a contested area so that a piece with a structure and no rival
-  becomes a domain; gain is that piece's size. One Tarjan pass over the
-  tiles `player` does not block (array-backed: this runs at every node)."
+  becomes a domain; gain is what that piece would score (land-value). One
+  Tarjan pass over the tiles `player` does not block (array-backed: this
+  runs at every node)."
   [state player]
   (let [b (:board state)
         w (long (:width b))
         h (long (:height b))
         n (* w h)
         {:keys [blocked? rival? structure? empty?]} (blocker-fns state player)
+        kinds (tile-kinds state)
         coord (fn [i] [(rem i w) (quot i w)])
         blocked (boolean-array n)
-        rival (long-array n)
-        struct (long-array n)
+        own (long-array (* n fields))
         disc (long-array n)
         low (long-array n)
         ;; subtree aggregates, and sums over children cut off at the node
-        a-size (long-array n) a-riv (long-array n) a-str (long-array n)
-        s-size (long-array n) s-riv (long-array n) s-str (long-array n)
+        agg (long-array (* n fields))
+        sep (long-array (* n fields))
         timer (volatile! 1)
         gain (volatile! (transient {}))
         ;; cuts found while walking one area; kept only if it is contested
         pending (volatile! [])
-        credit! (fn [u size rivals structures]
+        add! (fn [^longs to i ^longs from j]
+               (dotimes [f fields]
+                 (aset to (+ (* i fields) f) (+ (aget to (+ (* i fields) f)) (aget from (+ (* j fields) f))))))
+        piece (fn [^longs a i] (mapv #(aget a (+ (* i fields) %)) (range fields)))
+        credit! (fn [u [size rivals structures grass woods farms mills mines]]
                   (when (and (pos? size) (zero? rivals) (pos? structures)
                              (empty? (coord u)))
-                    (let [c (coord u)]
-                      (vswap! gain assoc! c (+ (get @gain c 0) size)))))
+                    (let [c (coord u)
+                          v (land-value state grass woods farms mills mines)]
+                      (when (pos? v)
+                        (vswap! gain assoc! c (+ (get @gain c 0) v))))))
         neighbours (fn [i]
                      (let [x (rem i w) y (quot i w)]
                        (cond-> []
@@ -62,15 +100,15 @@
                          (> y 0) (conj (- i w))
                          (< y (dec h)) (conj (+ i w)))))]
     (dotimes [i n]
-      (let [c (coord i)]
+      (let [c (coord i)
+            vals (into [1 (if (rival? c) 1 0) (if (structure? c) 1 0)] (kinds c))]
         (aset blocked i (boolean (blocked? c)))
-        (aset rival i (if (rival? c) 1 0))
-        (aset struct i (if (structure? c) 1 0))))
+        (dotimes [f fields] (aset own (+ (* i fields) f) (long (nth vals f))))))
     (letfn [(dfs [u parent visited]
               (let [t @timer]
                 (vreset! timer (inc t))
                 (aset disc u t) (aset low u t)
-                (aset a-size u 1) (aset a-riv u (aget rival u)) (aset a-str u (aget struct u))
+                (add! agg u own u)
                 (vswap! visited conj! u)
                 (doseq [v (neighbours u)
                         :when (and (not (aget blocked v)) (not= v parent))]
@@ -78,14 +116,10 @@
                     (aset low u (min (aget low u) (aget disc v)))
                     (do (dfs v u visited)
                         (aset low u (min (aget low u) (aget low v)))
-                        (aset a-size u (+ (aget a-size u) (aget a-size v)))
-                        (aset a-riv u (+ (aget a-riv u) (aget a-riv v)))
-                        (aset a-str u (+ (aget a-str u) (aget a-str v)))
+                        (add! agg u agg v)
                         (when (>= (aget low v) (aget disc u))
-                          (aset s-size u (+ (aget s-size u) (aget a-size v)))
-                          (aset s-riv u (+ (aget s-riv u) (aget a-riv v)))
-                          (aset s-str u (+ (aget s-str u) (aget a-str v)))
-                          (vswap! pending conj [u (aget a-size v) (aget a-riv v) (aget a-str v)])))))))]
+                          (add! sep u agg v)
+                          (vswap! pending conj [u (piece agg v)])))))))]
       (dotimes [root n]
         (when (and (not (aget blocked root)) (zero? (aget disc root)))
           (let [visited (volatile! (transient []))]
@@ -93,15 +127,15 @@
             (dfs root -1 visited)
             ;; only contested areas can yield a new domain by splitting; a
             ;; non-root cut vertex also leaves the root side as a piece
-            (when (pos? (aget a-riv root))
-              (doseq [[u size rivals structures] @pending]
-                (credit! u size rivals structures))
+            (when (pos? (aget agg (+ (* root fields) 1)))
+              (doseq [[u p] @pending]
+                (credit! u p))
               (doseq [u (persistent! @visited)
-                      :when (and (not= u root) (pos? (aget s-size u)))]
-                (credit! u
-                         (- (aget a-size root) (aget s-size u) 1)
-                         (- (aget a-riv root) (aget s-riv u) (aget rival u))
-                         (- (aget a-str root) (aget s-str u) (aget struct u)))))))))
+                      :when (and (not= u root) (pos? (aget sep (* u fields))))]
+                (credit! u (mapv (fn [f] (- (aget agg (+ (* root fields) f))
+                                            (aget sep (+ (* u fields) f))
+                                            (aget own (+ (* u fields) f))))
+                                 (range fields)))))))))
     (persistent! @gain)))
 
 (defn- gap?
@@ -130,13 +164,14 @@
           (board/coords b))))
 
 (defn potential
-  "Tiles `player` has nearly enclosed: areas closed by their units,
-  the board edge and short gaps, holding no rival and at most `cap` tiles.
-  Areas without a structure count half (a building can still go in)."
+  "What `player` has nearly enclosed would score: areas closed by their
+  units, the board edge and short gaps, holding no rival and at most `cap`
+  tiles, valued as domains (land-value)."
   ([state player] (potential state player 150))
   ([state player cap]
    (let [b (:board state)
-         {:keys [blocked? rival? structure?]} (blocker-fns state player)
+         {:keys [blocked? rival?]} (blocker-fns state player)
+         kinds (tile-kinds state)
          gap-set (gaps state player)
          closed? #(or (blocked? %) (contains? gap-set %))]
      (reduce (fn [total area]
@@ -145,12 +180,11 @@
                      ;; a stray rival or two in a large area can still be
                      ;; shut in a small pocket and killed
                      tolerated (quot size 25)]
-                 (cond
-                   (> size cap) total
-                   (> rivals tolerated) total
-                   :else (+ total (* (if (some structure? area) 1.0 0.5)
-                                     (- 1.0 (* 0.3 rivals))
-                                     size)))))
+                 (if (or (> size cap) (> rivals tolerated))
+                   total
+                   (let [[grass woods farms mills mines] (apply map + [0 0 0 0 0] (map kinds area))]
+                     (+ total (* (- 1.0 (* 0.3 rivals))
+                                 (land-value state grass woods farms mills mines)))))))
              0.0
              (regions/components b closed?)))))
 

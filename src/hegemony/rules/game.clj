@@ -54,75 +54,66 @@
         round (get-in state [:turn :round] 1)]
     (- len (mod (dec round) len))))
 
-(defn season-yields [state] (:yields (season-config state)))
-
 (defn income
   "Placements at the start of a turn. With :harvest seasons: one, plus one
   per farm (up to two) at the autumn harvest, plus one in winter for
   holding a lumber mill. Otherwise one, plus one while holding any farm."
   [state player]
   (let [held #(pos? (controlled-buildings state player %))]
-    (if (#{:harvest :both} (season-rules state))
+    (if (= :harvest (season-rules state))
       (case (season state)
         :autumn (+ 1 (min 2 (controlled-buildings state player :farm)))
         :winter (if (held :lumber-mill) 2 1)
         1)
       (if (held :farm) 2 1))))
 
-(defn stores
-  "Points `player` has banked from buildings held in their season."
+(defn- enclosed-buildings
+  "Coords of the buildings inside `player`'s domains: the only buildings
+  that score. Holding one from outside gives its buff, not points."
   [state player]
-  (get-in state [:stores player] 0))
+  (into #{}
+        (comp (filter #(= player (:owner %)))
+              (mapcat :structures)
+              (filter #(contains? (:buildings state) %)))
+        (get-in state [:analysis :domains])))
 
-(defn- bank-yields
-  "At the end of a round under :stores, each building's holder banks its
-  yield for the season just played."
-  [state]
-  (if (#{:stores :both} (season-rules state))
-    (let [yields (:yields (season-config state))
-          now (season state)]
-      (reduce (fn [st [coord {:keys [kind]}]]
-                (let [owner (get-in st [:analysis :buildings coord :owner])
-                      pts (get-in yields [kind now] 0)]
-                  (if (and owner (pos? pts)) (update-in st [:stores owner] (fnil + 0) pts) st)))
-              state
-              (:buildings state)))
-    state))
+(defn domain-land
+  "What a domain's land is worth: with a farm in it every grass tile is
+  farmland (`farmland` each), with a lumber mill every woods tile is lumber
+  (`lumber` each). Bare land, and land around a mine alone, is worth
+  nothing."
+  [state {:keys [tiles structures]}]
+  (let [{:keys [farmland lumber]} (merge (:scoring board/default-config) (get-in state [:config :scoring]))
+        kinds (into #{} (keep #(get-in state [:buildings % :kind])) structures)
+        woods (get-in state [:board :woods] #{})
+        open? (fn [c] (not (or (contains? (:buildings state) c) (contains? (:castles state) c))))
+        terrain (get-in state [:board :terrain])]
+    (+ (if (kinds :farm)
+         (* farmland (count (filter #(and (open? %) (= :plain (terrain %)) (not (woods %))) tiles)))
+         0)
+       (if (kinds :lumber-mill)
+         (* lumber (count (filter #(and (open? %) (woods %)) tiles)))
+         0))))
 
-(defn- scoring-buildings
-  "Coords of the buildings that score for `player`: those they hold, and
-  those inside their domains (no rival can stand beside them there)."
+(defn kills
+  "Enemy units `player` has eliminated."
   [state player]
-  (let [domains (filter #(= player (:owner %)) (get-in state [:analysis :domains]))]
-    (into (set (keep (fn [[c b]] (when (= player (:owner b)) c)) (get-in state [:analysis :buildings])))
-          (comp (mapcat :structures) (filter #(contains? (:buildings state) %)))
-          domains)))
-
-(defn monopolies
-  "Building kinds `player` scores at least `monopoly-size` of."
-  [state player]
-  (let [size (or (get-in state [:config :scoring :monopoly-size])
-                 (get-in board/default-config [:scoring :monopoly-size]))
-        kinds (map #(get-in state [:buildings % :kind]) (scoring-buildings state player))]
-    (set (keep (fn [[k n]] (when (>= n size) k)) (frequencies kinds)))))
+  (get-in state [:kills player] 0))
 
 (defn score-parts
-  "Where `player`'s points come from. :land is every tile scoring for them
-  (forests worth more) plus their castle inside a domain; :buildings is
-  each building they hold or enclose, plus a bonus for each kind they have
-  a monopoly of; :stores is what they banked through the seasons."
+  "Where `player`'s points come from. :land is the farmland and lumber of
+  their domains (see domain-land) plus their castle inside one;
+  :buildings is each building inside their domains; :kills the enemy
+  units they eliminated."
   [state player]
-  (let [{:keys [forest building castle monopoly]}
+  (let [{:keys [building castle kill]}
         (merge (:scoring board/default-config) (get-in state [:config :scoring]))
-        terrain (get-in state [:board :terrain])
-        tiles (keep (fn [[c o]] (when (= player o) c)) (get-in state [:analysis :control]))
         domains (filter #(= player (:owner %)) (get-in state [:analysis :domains]))
         castles (count (filter #(contains? (:castles state) %) (mapcat :structures domains)))]
-    {:land (+ (reduce + 0 (map #(if (= :forest (terrain %)) forest 1) tiles))
+    {:land (+ (reduce + 0 (map #(domain-land state %) domains))
               (* castle castles))
-     :buildings (+ (* building (count (scoring-buildings state player)))
-                   (* monopoly (count (monopolies state player))))
-     :stores (stores state player)}))
+     :buildings (* building (count (enclosed-buildings state player)))
+     :kills (* kill (kills state player))}))
 
 (defn score
   "Points for `player`: the sum of score-parts."
@@ -136,7 +127,7 @@
   "With :harvest seasons a mine arms its holder in spring and summer;
   otherwise holding a mine and a lumber mill arms all year."
   [state]
-  (let [harvest? (#{:harvest :both} (season-rules state))
+  (let [harvest? (= :harvest (season-rules state))
         forge? (#{:spring :summer} (season state))]
     (into {} (map (fn [p] [p (if harvest?
                                (boolean (and forge? (pos? (controlled-buildings state p :mine))))
@@ -165,6 +156,9 @@
                 (update :turn dissoc :structures-remaining))
       (nil? (:players state)) (assoc :players ps)
       (nil? (:castles state)) (assoc :castles {})
+      ;; banked stores are gone: their season rules keep only the buffs
+      (#{:both :stores} (get-in state [:config :seasons :rules]))
+      (update-in [:config :seasons :rules] {:both :harvest :stores :off})
       (nil? (:out state)) (assoc :out #{}))))
 
 (defn settle
@@ -318,7 +312,7 @@
           order (turn-order state)
           completing-round? (= player (peek order))
           state' (cond-> (update state :history conj [:end-turn player])
-                   completing-round? (-> bank-yields eliminate thaw))
+                   completing-round? (-> eliminate thaw))
           result (when completing-round? (round-result state'))]
       (if result
         (assoc state' :winner (first result) :victory (second result))
@@ -434,6 +428,7 @@
           (let [state' (-> state
                            (assoc :units (:units result))
                            (update :history conj [:place player coord (:captured result)])
+                           (update-in [:kills player] (fnil + 0) (count (:captured result)))
                            (fall (:fallen result))
                            recompute)
                 {:keys [state turn-ended?]} (if (:winner state')

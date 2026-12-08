@@ -14,7 +14,7 @@
 (defn scenario
   "A fresh game on an all-`terrain` board with exactly the given units and
   buildings, red to move."
-  [{:keys [units buildings castles terrain overrides player placements round players]
+  [{:keys [units buildings castles terrain overrides player placements round players woods]
     :or {terrain :plain player :red placements 1 round 2 players 2}}]
   (let [base (game/new-game (assoc config :players players) 7)
         b (:board base)
@@ -22,7 +22,7 @@
         terrain-map (merge (zipmap coords (repeat terrain)) overrides)]
     (game/settle
       (assoc base
-             :board (assoc b :terrain terrain-map :initial-player :red :woods #{})
+             :board (assoc b :terrain terrain-map :initial-player :red :woods (or woods #{}))
              :units (into {} (map (fn [[c o]] [c {:owner o}])) units)
              :buildings (into {} (map (fn [[c k]] [c {:kind k}])) buildings)
              :castles (or castles {})
@@ -447,7 +447,7 @@
   (let [s (scenario {:units (merge (zipmap (ring 3 7) (repeat :red)) {[19 19] :blue})
                      :castles {[5 5] :red}})]
     (is (contains? (controlled s :red) [4 4]))
-    (is (= (+ 9 16 5) (game/score s :red)) "9 tiles, 16 walls, castle 5"))
+    (is (= 5 (game/score s :red)) "the castle alone: bare land and walls score nothing"))
   (testing "a rival's castle inside keeps it from being a domain"
     (let [s (scenario {:units (merge (zipmap (ring 3 7) (repeat :red)) {[19 19] :blue})
                        :castles {[5 5] :blue}})]
@@ -455,30 +455,49 @@
 
 (deftest scoring-counts-content
   (let [ring-units (merge (zipmap (ring 2 14) (repeat :red)) {[19 19] :blue})
-        one (scenario {:units ring-units :buildings {[5 5] :farm}})
-        two (scenario {:units ring-units :buildings {[5 5] :farm [9 9] :farm}})
-        forest (scenario {:units ring-units :buildings {[5 5] :farm} :overrides {[6 6] :forest}})]
-    (is (= (+ 121 48 3) (game/score one :red)))
-    (is (= (+ 121 48 3 3 5) (game/score two :red)) "a second farm is a monopoly")
-    (is (= #{:farm} (game/monopolies two :red)))
-    (is (= (inc (game/score one :red)) (game/score forest :red)) "forests are worth 2")))
+        ;; 11 x 11 = 121 tiles inside the ring
+        land (fn [opts] (:land (game/score-parts (scenario (assoc opts :units ring-units)) :red)))]
+    (testing "enclosed land with nothing on it is worth nothing"
+      (is (zero? (game/score (scenario {:units ring-units}) :red))))
+    (testing "a farm makes the grass around it farmland, 1 a tile"
+      (is (= 120 (land {:buildings {[5 5] :farm}})))
+      (is (= (+ 120 3) (game/score (scenario {:units ring-units :buildings {[5 5] :farm}}) :red))
+          "plus the farm itself"))
+    (testing "woods are not grass"
+      (is (= 118 (land {:buildings {[5 5] :farm} :woods #{[6 6] [7 7]}}))))
+    (testing "a lumber mill makes the woods lumber, 2 a tile, and the grass nothing"
+      (is (= 6 (land {:buildings {[5 5] :lumber-mill} :woods #{[5 6] [6 5] [9 9]}}))))
+    (testing "a farm and a mill together: farmland and lumber"
+      (is (= (+ 116 6) (land {:buildings {[5 5] :lumber-mill [9 9] :farm}
+                              :woods #{[5 6] [6 5] [10 10]}}))))
+    (testing "a mine gives only itself"
+      (is (zero? (land {:buildings {[5 5] :mine}})))
+      (is (= 3 (game/score (scenario {:units ring-units :buildings {[5 5] :mine}}) :red))))
+    (testing "a second farm adds itself, not more farmland"
+      (let [two (scenario {:units ring-units :buildings {[5 5] :farm [9 9] :farm}})]
+        (is (= (+ 119 3 3) (game/score two :red)))))))
 
-(deftest held-buildings-score-anywhere
-  ;; red holds the farm from outside any domain: its tile and the building
+(deftest eliminated-units-score
+  (testing "each enemy unit a player eliminates is worth a point"
+    (let [s (scenario {:units {[5 5] :blue [4 5] :red [6 5] :red [5 4] :red [15 15] :blue}})
+          s' (:state (game/place s [5 6]))]
+      (is (= 1 (:kills (game/score-parts s' :red))))
+      (is (zero? (:kills (game/score-parts s' :blue))))))
+  (testing "a cut-off counts every unit it kills"
+    (let [wall (for [y (range 1 20)] [10 y])
+          s (scenario {:units (merge (zipmap wall (repeat :red)) {[3 3] :blue [4 3] :blue [15 15] :blue})
+                       :castles {[15 10] :blue}})
+          s' (:state (game/place s [10 0]))]
+      (is (= 2 (:kills (game/score-parts s' :red))))))
+  (testing "the winter freeze kills for nobody"
+    (is (= {:land 0 :buildings 0 :kills 0}
+           (game/score-parts (scenario {:units {[5 5] :red}}) :blue)))))
+
+(deftest held-buildings-give-buffs-not-points
   (let [s (scenario {:units {[5 5] :red [19 19] :blue} :buildings {[5 6] :farm [12 12] :mine}})]
     (is (= :red (get-in s [:analysis :buildings [5 6] :owner])))
-    (is (= {:land 1 :buildings 3 :stores 0} (game/score-parts s :red)))
-    (is (= 4 (game/score s :red)))
-    (is (= {:land 0 :buildings 0 :stores 0} (game/score-parts s :blue)) "the unheld mine scores nothing"))
-  (testing "two held farms are a monopoly, in a domain or not"
-    (let [s (scenario {:units {[5 5] :red [10 10] :red [19 19] :blue}
-                       :buildings {[5 6] :farm [10 11] :farm}})]
-      (is (= (+ 3 3 5) (:buildings (game/score-parts s :red))))
-      (is (= #{:farm} (game/monopolies s :red)))))
-  (testing "stores are their own part"
-    (let [s (assoc (scenario {:units {[5 5] :red [19 19] :blue}}) :stores {:red 7})]
-      (is (= 7 (:stores (game/score-parts s :red))))
-      (is (= (reduce + (vals (game/score-parts s :red))) (game/score s :red))))))
+    (is (= {:land 0 :buildings 0 :kills 0} (game/score-parts s :red)) "held from outside: no points")
+    (is (= 2 (game/income s :red)) "but its buff works")))
 
 (deftest garrison-defends-a-domain
   (let [units (merge (zipmap (ring 2 14) (repeat :red)) {[8 9] :red [8 15] :blue})
@@ -516,7 +535,8 @@
   (let [s (-> (scenario {:units {[3 3] :red [3 4] :red [9 9] :blue} :buildings {[3 5] :farm}
                          :player :blue})
               (assoc-in [:board :initial-player] :red)
-              (assoc-in [:turn :round] (:max-rounds config)))
+              (assoc-in [:turn :round] (:max-rounds config))
+              (assoc :kills {:red 2}))
         s' (game/end-turn s)]
     (is (= :red (:winner s')))
     (is (= :round-limit (:victory s')))))
@@ -615,21 +635,9 @@
       (is (false? (get-in (at 5) [:armed :red])))
       (is (false? (get-in (at 7) [:armed :red]))))))
 
-(deftest stores-bank-points-in-season
-  (let [s (seasonal :stores {:units {[4 5] :red [8 9] :red [19 19] :blue}
-                             :buildings {[5 5] :farm [9 9] :mine}
-                             :round 5 :player :blue})
-        s' (game/end-turn s)]
-    (is (= 6 (get-in (game/end-turn s) [:turn :round])))
-    (is (= {:red (get-in config [:seasons :yields :farm :autumn])} (select-keys (:stores s') [:red]))
-        "the farm's autumn yield")
-    (is (= (+ (get-in config [:seasons :yields :farm :autumn]) (game/score s :red)) (game/score s' :red))
-        "stores count towards victory")
-    (testing "nothing out of season"
-      (is (zero? (get-in (game/end-turn (seasonal :stores {:units {[4 5] :red [19 19] :blue}
-                                                           :buildings {[5 5] :farm}
-                                                           :round 1 :player :blue}))
-                         [:stores :red] 0))))))
+(deftest old-saves-lose-their-stores
+  (is (= :harvest (game/season-rules (game/normalize (assoc-in (scenario {}) [:config :seasons :rules] :both)))))
+  (is (= :off (game/season-rules (game/normalize (assoc-in (scenario {}) [:config :seasons :rules] :stores))))))
 
 (deftest seasons-can-be-off
   (let [s (seasonal :off {:units {[4 5] :red [19 19] :blue} :buildings {[5 5] :farm} :round 1})]
@@ -644,7 +652,7 @@
 ;; --- winter supply: cut-off groups freeze when winter ends ------------------
 
 (defn- wintry [opts]
-  (let [s (seasonal :both opts)]
+  (let [s (seasonal :harvest opts)]
     (game/settle (assoc-in s [:config :seasons :winter-supply] true))))
 
 (def ^:private winter-board
@@ -670,13 +678,13 @@
     (is (= 5 (count (:units (game/end-turn s)))))))
 
 (deftest winter-supply-can-be-off
-  (let [s (game/settle (assoc-in (seasonal :both (assoc winter-board :round 8))
+  (let [s (game/settle (assoc-in (seasonal :harvest (assoc winter-board :round 8))
                                  [:config :seasons :winter-supply] nil))]
     (is (= 5 (count (:units (game/end-turn s)))))))
 
 (deftest the-trailing-player-opens-the-year
-  ;; blue trails (no stores); after the thaw blue moves first
-  (let [s (assoc (wintry (assoc winter-board :round 8)) :stores {:red 10})
+  ;; blue trails (no kills); after the thaw blue moves first
+  (let [s (assoc (wintry (assoc winter-board :round 8)) :kills {:red 10})
         after (game/end-turn s)]
     (is (= :blue (get-in after [:turn :player])))
     (is (= :red (get-in (game/end-turn after) [:turn :player])) "then red, in the same round")
@@ -705,7 +713,7 @@
 
 (deftest view-breaks-down-points
   (let [s (scenario {:units {[5 5] :red [19 19] :blue} :buildings {[5 6] :farm}})]
-    (is (= {:land 1 :buildings 3 :stores 0} (get-in (view/project s :blue) [:players :red :parts])))))
+    (is (= {:land 0 :buildings 0 :kills 0} (get-in (view/project s :blue) [:players :red :parts])))))
 
 (defn- sheltered [mode woods extra]
   (game/settle (-> (wintry (assoc winter-board :round 8))

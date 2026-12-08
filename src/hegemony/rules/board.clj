@@ -47,18 +47,18 @@
    ;; points to dominate, by player count (tuned by self-play once held
    ;; buildings scored anywhere)
    :victory-points {2 150 3 120 4 90}
-   ;; scoring: each domain tile is worth 1 (a forest 2), each building held
-   ;; or enclosed `building`, a castle inside its domain `castle`, and
-   ;; `monopoly-size` buildings of one kind a monopoly
-   :scoring {:forest 2 :building 3 :castle 5 :monopoly 5 :monopoly-size 2}
-   ;; seasons: `length` rounds each from spring. :harvest ties each building
-   ;; to its season (farms feed at harvest, mills give firewood in winter,
-   ;; mines arm in spring and summer); :stores banks `yields` points per
-   ;; building held through a round of its season; :both does both; :off
-   ;; is all-year buffs. With `winter-supply` on, groups not touching their
-   ;; castle freeze when winter ends, and the player behind opens the new year
-   :seasons {:rules :both :length 3
-             :yields {:farm {:autumn 2} :mine {:summer 1} :lumber-mill {:winter 1}}
+   ;; scoring: a domain with a farm makes its grass farmland (`farmland` a
+   ;; tile), one with a lumber mill its woods lumber (`lumber` a tile); bare
+   ;; land scores nothing. Each building inside a domain is `building`
+   ;; (holding one from outside only gives its buff), a castle inside its
+   ;; domain `castle`, and each enemy unit eliminated `kill`
+   :scoring {:farmland 1 :lumber 2 :building 3 :castle 5 :kill 1}
+   ;; seasons: `length` rounds each from spring. :harvest ties each
+   ;; building's buff to its season (farms feed at harvest, mills give a
+   ;; unit in winter, mines arm in spring and summer); :off is all-year
+   ;; buffs. With `winter-supply` on, groups not touching their castle
+   ;; freeze when winter ends, and the player behind opens the new year
+   :seasons {:rules :harvest :length 3
              :winter-supply true
              ;; a unit standing in woods keeps its group warm through the
              ;; freeze (:unit shelters only itself, :off not at all);

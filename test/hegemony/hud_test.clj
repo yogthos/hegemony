@@ -28,25 +28,25 @@
 
 (deftest player-panel
   (testing "a title, points towards the target, then where they come from and buffs"
-    (let [p (hud/player-panel :red {:armed? true :income 2 :points 54 :parts {:land 30 :buildings 18 :stores 6}
-                                    :monopolies #{:farm} :farms 1 :mines 1 :mills 2}
+    (let [p (hud/player-panel :red {:armed? true :income 2 :points 54 :parts {:land 30 :buildings 18 :kills 6}
+                                    :farms 1 :mines 1 :mills 2}
                               (assoc ai-options :target 150))]
       (is (= "RED  (you)" (:title p)))
       (is (= "54 / 150" (:points p)))
-      (is (= ["Land 30  ·  Buildings 18  ·  Stores 6" "Armed  ·  2 units a turn  ·  Monopoly: farms"]
+      (is (= ["Land 30  ·  Buildings 18  ·  Kills 6" "Armed  ·  2 units a turn"]
              (:lines p)))))
   (testing "no buffs leaves only the breakdown"
-    (let [p (hud/player-panel :blue {:income 1 :points 0 :parts {:land 0 :buildings 0 :stores 0}}
+    (let [p (hud/player-panel :blue {:income 1 :points 0 :parts {:land 0 :buildings 0 :kills 0}}
                               (assoc ai-options :target 150))]
       (is (= "BLUE  (AI)" (:title p)))
-      (is (= ["Land 0  ·  Buildings 0  ·  Stores 0"] (:lines p)))))
+      (is (= ["Land 0  ·  Buildings 0  ·  Kills 0"] (:lines p)))))
   (testing "progress towards armament for the viewer"
     (is (= ["Mine 1/1  Mill 0/1 to arm"]
            (:lines (hud/player-panel :red {:income 1 :points 0 :farms 0 :mines 1 :mills 0}
                                      (assoc ai-options :target 150))))))
   (testing "a long buff line wraps to the panel"
     (is (every? #(<= (count %) hud/panel-chars)
-                (:lines (hud/player-panel :red {:armed? true :income 3 :cold 4 :monopolies #{:farm :mine}}
+                (:lines (hud/player-panel :red {:armed? true :income 3 :cold 4 :mines 1 :mills 0}
                                           (assoc ai-options :target 150))))))
   (testing "a seat that is out"
     (is (= "GREEN  (AI)  -  out"
@@ -97,11 +97,8 @@
          (hud/season-note {:season :summer :season-rules :harvest :season-left 1})))
   (is (= "Harvest, +1 unit per farm"
          (hud/season-note {:season :autumn :season-rules :harvest :season-left 2})))
-  (is (= "Lumber mills bank 2 a round"
-         (hud/season-note {:season :winter :season-rules :stores :season-left 1
-                           :yields {:farm {:autumn 3} :lumber-mill {:winter 2}}})))
-  (is (= "Nothing to bank"
-         (hud/season-note {:season :spring :season-rules :stores :season-left 3 :yields {}})))
+  (is (= "Lumber mills give +1 unit"
+         (hud/season-note {:season :winter :season-rules :harvest :season-left 1})))
   (is (= "" (hud/season-note {:season :winter :season-rules :off}))))
 
 (deftest wrap-breaks-at-words
@@ -110,27 +107,20 @@
   (is (= "" (hud/wrap "" 7))))
 
 (deftest panels-show-where-points-come-from
-  (is (= ["Land 30  ·  Buildings 13  ·  Stores 6" "3 units a turn"]
-         (:lines (hud/player-panel :red {:income 3 :points 49 :parts {:land 30 :buildings 13 :stores 6}}
+  (is (= ["Land 30  ·  Buildings 13  ·  Kills 6" "3 units a turn"]
+         (:lines (hud/player-panel :red {:income 3 :points 49 :parts {:land 30 :buildings 13 :kills 6}}
                                    {:mode :hotseat :target 150})))))
-
-(deftest season-note-for-both
-  (is (= "Harvest, +1 unit per farm, farms bank 2 a round"
-         (hud/season-note {:season :autumn :season-rules :both :season-left 3
-                           :yields {:farm {:autumn 2}}}))))
 
 (deftest winter-note-names-the-woods
   (is (= "Groups not beside your castle or in woods freeze when winter ends"
-         (hud/season-note {:season :winter :season-rules :both :season-left 2 :winter-supply? true
-                           :woods-shelter :group :yields {}}))))
+         (hud/season-note {:season :winter :season-rules :harvest :season-left 2 :winter-supply? true
+                           :woods-shelter :group}))))
 
 (deftest winter-note-warns-of-the-freeze
   (is (= "Groups not beside your castle freeze when winter ends"
-         (hud/season-note {:season :winter :season-rules :both :season-left 2 :winter-supply? true
-                           :yields {:lumber-mill {:winter 1}}})))
-  (is (= "Lumber mills give +1 unit, lumber mills bank 1 a round"
-         (hud/season-note {:season :winter :season-rules :both :season-left 2
-                           :yields {:lumber-mill {:winter 1}}}))))
+         (hud/season-note {:season :winter :season-rules :harvest :season-left 2 :winter-supply? true})))
+  (is (= "Lumber mills give +1 unit"
+         (hud/season-note {:season :winter :season-rules :harvest :season-left 2}))))
 
 (deftest panels-count-units-that-will-freeze
   (is (= ["2 units a turn  ·  3 will freeze"]
@@ -158,24 +148,21 @@
 (def ^:private seasonal-tip-view
   (assoc tip-view
          :buildings (assoc (:buildings tip-view) [7 7] {:kind :lumber-mill :owner nil :forces {}})
-         :season-rules :both :winter-supply? true
-         :yields {:farm {:autumn 2} :mine {:summer 1} :lumber-mill {:winter 1}}
-         :scoring {:building 3 :monopoly 5 :monopoly-size 2}))
+         :season-rules :harvest :winter-supply? true
+         :scoring {:building 3 :farmland 1 :lumber 2}))
 
 (deftest tooltip-says-what-a-building-gives
-  (is (= ["Farm held by red" "red 3  ·  blue 2" "3 points while held, +5 with a second farm"
-          "Autumn: +1 unit a turn, banks 2 a round"]
+  (is (= ["Farm held by red" "red 3  ·  blue 2" "3 points inside your domain, its grass 1 a tile"
+          "Autumn: +1 unit a turn"]
          (hud/tip-lines seasonal-tip-view [5 5])))
-  (is (= ["Mine (contested)" "3 points while held, +5 with a second mine"
-          "Spring: units count double" "Summer: units count double, banks 1 a round"]
+  (is (= ["Mine (contested)" "3 points inside your domain"
+          "Spring: units count double" "Summer: units count double"]
          (hud/tip-lines seasonal-tip-view [6 6])))
-  (is (= ["Lumber mill (contested)" "3 points while held, +5 with a second lumber mill"
-          "Winter: +1 unit a turn, banks 1 a round"]
+  (is (= ["Lumber mill (contested)" "3 points inside your domain, its woods 2 a tile"
+          "Winter: +1 unit a turn"]
          (hud/tip-lines seasonal-tip-view [7 7])))
-  (testing "only what the season rules give"
-    (is (= ["Mine (contested)" "3 points while held, +5 with a second mine" "Summer: banks 1 a round"]
-           (hud/tip-lines (assoc seasonal-tip-view :season-rules :stores) [6 6])))
-    (is (= ["Mine (contested)" "3 points while held, +5 with a second mine"]
+  (testing "no seasons, no seasonal lines"
+    (is (= ["Mine (contested)" "3 points inside your domain"]
            (hud/tip-lines (assoc seasonal-tip-view :season-rules :off) [6 6]))))
   (testing "the view carries the scoring"
     (is (= 3 (get-in (hegemony.rules.view/project (hegemony.rules.game/new-game hegemony.rules.board/default-config 1) :red)

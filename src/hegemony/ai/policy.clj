@@ -29,9 +29,6 @@
                :farm (if (= :autumn season) 10.0 0.0)
                :lumber-mill (if (= :winter season) 9.0 0.0)
                :mine (if (#{:spring :summer} season) 8.0 0.0))
-    :stores (+ (kind-weight kind) (* 2.5 (get-in (game/season-yields state) [kind season] 0)))
-    :both (+ (benefit (assoc-in state [:config :seasons :rules] :harvest) kind season)
-             (* 2.5 (get-in (game/season-yields state) [kind season] 0)))
     (kind-weight kind)))
 
 (def ^:private horizon 6)

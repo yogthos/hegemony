@@ -46,11 +46,18 @@
 (deftest closers-find-the-sealing-tile
   (let [s (scenario {:units (merge (zipmap (disj (ring 3 9) [6 3]) (repeat :red)) {[15 15] :blue})
                      :buildings {[6 6] :farm}})]
-    (is (= 25 (get (shape/closers s :red) [6 3])))
+    (is (= (+ 24 3) (get (shape/closers s :red) [6 3])) "24 farmland and the farm")
     (is (nil? (get (shape/closers s :blue) [6 3])))
     (testing "a one-tile gap counts as nearly closed"
       (is (contains? (shape/gaps s :red) [6 3]))
-      (is (= 25.0 (shape/potential s :red))))))
+      (is (= 27.0 (shape/potential s :red))))))
+
+(deftest closers-value-what-the-land-holds
+  (let [walls (zipmap (disj (ring 3 9) [6 3]) (repeat :red))
+        gain (fn [opts] (get (shape/closers (scenario (merge {:units (assoc walls [15 15] :blue)} opts)) :red) [6 3]))]
+    (is (= 3 (gain {:buildings {[6 6] :mine}})) "a mine only gives itself")
+    (is (= (+ 3 4) (gain {:buildings {[6 6] :lumber-mill} :woods #{[6 5] [6 7]}})) "two woods of lumber")
+    (is (nil? (gain {})) "bare land is worth nothing")))
 
 (deftest search-seals-a-domain
   (let [s (scenario {:units (merge (zipmap (disj (ring 3 9) [6 3]) (repeat :red))
@@ -60,7 +67,7 @@
         after (:state (game/apply-action s (:action result)))]
     ;; sealing from one step outside also closes it, one tile larger
     (is (contains? #{[:place [6 2]] [:place [6 3]]} (:action result)))
-    (is (<= 52 (game/score after :red)))))
+    (is (<= 27 (game/score after :red)))))
 
 (deftest four-player-search-is-legal
   (let [s (game/new-game (assoc board/default-config :players 4) 9)

@@ -21,7 +21,6 @@
      :season (game/season state)
      :season-rules (game/season-rules state)
      :season-left (game/season-left state)
-     :yields (game/season-yields state)
      :winter-supply? (boolean (game/rounds-to-thaw state))
      :woods-shelter (game/woods-shelter state)
      :units (into {}
@@ -41,6 +40,7 @@
      :domains (into {}
                     (for [d (get-in state [:analysis :domains])
                           :let [info {:owner (:owner d) :size (count (:tiles d))
+                                      :land (game/domain-land state d)
                                       :garrison (count (:garrison d))}]
                           c (:tiles d)]
                       [c info]))
@@ -52,8 +52,6 @@
                                        :income (game/income state p)
                                        :points (game/score state p)
                                        :parts (game/score-parts state p)
-                                       :monopolies (game/monopolies state p)
-                                       :stores (game/stores state p)
                                        :cold (count (filter #(= p (get-in state [:units % :owner])) cold))
                                        :out? (contains? out p)}
                                 (= p player)
