@@ -44,9 +44,9 @@
    :fairness {:radius 5 :contested 5}
    ;; komi: extra placements on the first turn of every seat after the first
    :second-player-bonus 3
-   ;; points to dominate, by player count (tuned by self-play once held
-   ;; buildings scored anywhere)
-   :victory-points {2 150 3 120 4 90}
+   ;; points to dominate, by player count (self-play under domain-only
+   ;; scoring: at 150 most games ran to the round limit, at 100 a fifth did)
+   :victory-points {2 100 3 80 4 60}
    ;; scoring: a domain with a farm makes its grass farmland (`farmland` a
    ;; tile), one with a lumber mill its woods lumber (`lumber` a tile); bare
    ;; land scores nothing. Each building inside a domain is `building`
