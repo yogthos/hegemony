@@ -34,7 +34,7 @@
                      :buildings {[4 4] :farm}})
         top (:action (first (policy/candidate-actions s)))]
     (is (= :place (first top)))
-    (is (contains? #{[3 4] [4 3] [4 5]} (second top)) "takes the farm from the tie")))
+    (is (contains? #{[3 4] [4 3] [4 5] [3 5] [5 3] [5 5]} (second top)) "takes the farm from the tie")))
 
 (deftest search-is-bounded-and-legal
   (let [s (game/new-game board/default-config 42)
@@ -226,11 +226,12 @@
 
 (deftest policy-defends-a-narrow-lead
   ;; red holds the farm 1-0; blue sits one step from tying it
-  (let [s (scenario {:castles pocket-castles :units {[4 5] :red [6 6] :blue [15 15] :red [16 2] :blue}
+  (let [s (scenario {:castles pocket-castles :units {[4 5] :red [7 6] :blue [15 15] :red [16 2] :blue}
                      :buildings {[5 5] :farm}})
         top3 (set (map :action (take 3 (policy/candidate-actions s))))]
     (is (= :red (get-in s [:analysis :buildings [5 5] :owner])))
-    (is (some #{[:place [6 5]] [:place [5 6]] [:place [5 4]]} top3) (pr-str top3))))
+    (is (some #{[:place [6 5]] [:place [5 6]] [:place [5 4]] [:place [6 6]] [:place [6 4]] [:place [4 6]] [:place [4 4]]} top3)
+        (pr-str top3))))
 
 (deftest policy-stays-out-of-a-trap
   ;; a farm inside blue's nearly closed pocket: grabbing it from inside dies

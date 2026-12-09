@@ -84,6 +84,18 @@
 (defn neighbors [board coord]
   (filterv #(in-bounds? board %) (adjacent coord)))
 
+(defn touching
+  "The eight tiles around `coord`, corners included. Units join up, touch
+  buildings and touch their castle through these; liberties and walls
+  around a group use the four sides (`adjacent`)."
+  [[x y]]
+  [[(dec x) (dec y)] [x (dec y)] [(inc x) (dec y)]
+   [(dec x) y] [(inc x) y]
+   [(dec x) (inc y)] [x (inc y)] [(inc x) (inc y)]])
+
+(defn around [board coord]
+  (filterv #(in-bounds? board %) (touching coord)))
+
 (defn coords [board]
   (for [y (range (:height board))
         x (range (:width board))]

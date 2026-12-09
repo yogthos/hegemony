@@ -255,7 +255,7 @@
         woods (get-in state [:board :woods] #{})]
     (or (and (= :group (woods-shelter state)) (some woods group))
         (some #(= owner (get-in state [:castles %]))
-              (mapcat #(board/neighbors (:board state) %) group)))))
+              (mapcat #(board/around (:board state) %) group)))))
 
 (defn rounds-to-thaw
   "Rounds left before winter's freeze, this one included, or nil when

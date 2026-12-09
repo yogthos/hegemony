@@ -196,7 +196,10 @@
 
 (deftest controlled-building-is-a-supply-liberty
   (testing "a unit beside its own controlled farm survives being surrounded"
-    (let [s (scenario {:units {[5 5] :blue [5 7] :blue [4 5] :red [5 4] :red [6 5] :red}
+    ;; red's three at [5 5]'s sides touch the farm at its corners: force 3,
+    ;; against blue's 1 + 3
+    (let [s (scenario {:units {[5 5] :blue [4 7] :blue [5 7] :blue [6 7] :blue
+                               [4 5] :red [5 4] :red [6 5] :red}
                        :buildings {[5 6] :farm}})]
       (is (= :blue (get-in s [:analysis :buildings [5 6] :owner])))
       (is (= #{[5 6]} (placement/liberties (:board s) (:units s)
@@ -309,7 +312,8 @@
 (deftest losing-a-building-liberty-elsewhere-captures
   (testing "a group living only off its farm dies when the farm is contested
             by a unit that does not touch the group"
-    (let [s (scenario {:units {[0 0] :blue [0 1] :red} :buildings {[1 0] :farm}})
+    ;; blue holds it 2-1 with a unit at its corner; red's second unit ties it
+    (let [s (scenario {:units {[0 0] :blue [2 1] :blue [0 1] :red} :buildings {[1 0] :farm}})
           r (game/place s [2 0])]
       (is (= :blue (get-in s [:analysis :buildings [1 0] :owner])))
       (is (:ok? r))
@@ -317,6 +321,23 @@
       (is (nil? (get-in r [:state :units [0 0]]))))))
 
 ;; --- buildings -------------------------------------------------------------
+
+(deftest diagonal-units-form-one-group
+  (testing "units touching at a corner are one group"
+    (is (= #{[5 5] [6 6] [7 5]}
+           (placement/unit-group {[5 5] {:owner :red} [6 6] {:owner :red} [7 5] {:owner :red}} [5 5]))))
+  (testing "a diagonal pair lives while any member has a liberty"
+    ;; blue fills every side tile of [5 5] but [6 6] still breathes
+    (let [s (scenario {:units {[5 5] :red [6 6] :red [4 5] :blue [5 4] :blue [6 5] :blue
+                               [19 19] :red [0 19] :blue}
+                       :player :blue})
+          r (game/apply-action s [:place [5 6]])]
+      (is (:ok? r))
+      (is (= :red (get-in r [:state :units [5 5] :owner])) "joined to [6 6] it survives")))
+  (testing "a castle joins a unit at its corner"
+    (let [s (scenario {:units {[6 6] :red [0 19] :blue} :castles {[5 5] :red [15 15] :blue}})]
+      (is (not (contains? (game/cold-units (assoc-in s [:config :seasons :rules] :harvest)) [6 6]))
+          "the corner unit counts as touching the castle"))))
 
 (deftest building-control-by-correlation-of-forces
   ;; far-off units of both colours keep the open board contested
@@ -327,7 +348,7 @@
     (is (= :red (ctl {[4 5] :red})))
     (is (= :blue (ctl {[4 5] :red [6 5] :blue [5 4] :blue})))
     (is (nil? (ctl {[4 5] :red [6 5] :blue})) "equal force: nobody")
-    (is (nil? (ctl {[4 4] :red})) "diagonal does not count")
+    (is (= :red (ctl {[4 4] :red})) "a unit at a corner touches it too")
     (testing "a group touching the building brings all its units"
       ;; red's chain of three touches the farm at [4 5]; blue's two units
       ;; touch it apart

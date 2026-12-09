@@ -15,7 +15,8 @@
           (recur (pop pending) visited)
           (recur (into (pop pending)
                        (filter #(= owner (get-in units [% :owner])))
-                       (board/adjacent current))
+                       ;; corners join units too
+                       (board/touching current))
                  (conj visited current)))
         visited))
     #{}))

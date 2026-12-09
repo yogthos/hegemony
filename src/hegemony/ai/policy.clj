@@ -255,11 +255,17 @@
                              (not-empty (into #{} (remove #(contains? (:castles state) %)) group))))
                          groups)
         group-of (into {} (for [g own-groups c g] [c g]))
-        touches? (fn [g t] (some #(contains? (set (board/neighbors b %)) t) g))
-        building-gain (fn [nbrs]
-                        (let [joined (distinct (keep group-of nbrs))
-                              s (strength player)]
-                          (for [t nbrs :when (contains? (:buildings state) t)]
+        ;; units join and touch buildings at corners too
+        touches? (fn [g t] (some #(contains? (set (board/around b %)) t) g))
+        ;; [building added-force] for every building the new unit's group
+        ;; would touch: those beside the tile, and those beside the groups
+        ;; it joins (a groups already touching one adds nothing new to it)
+        building-gain (fn [ring]
+                        (let [joined (distinct (keep group-of ring))
+                              s (strength player)
+                              targets (into #{} (filter #(contains? (:buildings state) %))
+                                            (concat ring (for [g joined c g t (board/around b c)] t)))]
+                          (for [t targets]
                             [t (* s (inc (reduce + 0 (map count (remove #(touches? % t) joined)))))])))
         ;; only consider the neighbourhood of existing units and castles:
         ;; distant placements on a 20x20 board are almost never the best move
@@ -274,7 +280,7 @@
                          c)
                        (mapcat #(board/neighbors b %) rival-sites)
                        ;; every building's free sides: control is the point
-                       (mapcat #(board/neighbors b %) (keys (:buildings state)))
+                       (mapcat #(board/around b %) (keys (:buildings state)))
                        (keys warmth)))]
     (for [coord nearby
           :when (free? state coord)
@@ -289,7 +295,7 @@
             diag (count (filter #(= player (get-in units [% :owner]))
                                 [[(dec x) (dec y)] [(inc x) (dec y)] [(dec x) (inc y)] [(inc x) (inc y)]]))
             bld (reduce + 0.0 (map (fn [[t gain]] (building-need state player t gain))
-                                   (building-gain nbrs)))
+                                   (building-gain (board/around b coord))))
             nearest (if (seq friendly) (apply min (map #(board/manhattan coord %) friendly)) 9)
             home (if own-castle (board/manhattan coord own-castle) 99)
             inside (cond

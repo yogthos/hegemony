@@ -2,7 +2,7 @@
   "Correlation of forces and domains.
 
   Force is the sum of the strengths of a player's units in groups that
-  touch a building (orthogonally): a unit beside it brings every unit
+  touch a building, corners included: a unit beside it brings every unit
   connected to it. The strictly greatest force controls the building and
   gets its buff. A tie controls nothing.
 
@@ -45,7 +45,7 @@
   (let [group-of (into {} (for [g (placement/all-groups units) c g] [c g]))]
     (into {}
           (map (fn [[coord _]]
-                 (let [touching (into #{} (mapcat #(get group-of %)) (board/neighbors board coord))
+                 (let [touching (into #{} (mapcat #(get group-of %)) (board/around board coord))
                        forces (force-of units strength touching)]
                    [coord {:owner (winner forces) :forces forces}])))
           buildings)))
