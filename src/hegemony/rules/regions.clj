@@ -7,11 +7,12 @@
   gets its buff. A tie controls nothing.
 
   Land is scored by domains, after Klaus Teuber's Domaine. For a player P,
-  take the connected areas of tiles that hold neither P's units nor P's
-  castle (a castle stands in its owner's wall).
+  take the connected areas of tiles that hold neither P's units, nor P's
+  castle, nor a building P holds (those stand in P's wall).
   Such an area is a domain of P when it holds no other player's units, no
   other active player's castle, at least one structure (a building in it,
-  or P's castle on its edge) and at least one of P's units borders it. A domain belongs to P
+  or P's castle or a building P holds on its edge) and at least one of P's
+  units borders it. A domain belongs to P
   whole, at any size, together with the units bordering it, corners
   included (its members).
 
@@ -106,9 +107,12 @@
 (defn- player-regions
   "Every area of the board as seen by `player`, with why it is or is not a
   domain."
-  [board units buildings castles active player]
-  (let [;; a player's castle stands in their wall like one of their units
-        own? #(or (= player (get-in units [% :owner])) (= player (get castles %)))]
+  [board units buildings castles control active player]
+  (let [;; a player's castle, and a building they hold, stand in their wall
+        ;; like one of their units (as in the cut-off rule)
+        own? #(or (= player (get-in units [% :owner]))
+                  (= player (get castles %))
+                  (= player (get-in control [% :owner])))]
     (for [tiles (components board own?)]
       (let [foreign-unit? (some #(let [o (get-in units [% :owner])]
                                    (and o (not= o player)))
@@ -120,9 +124,10 @@
             members (if foreign-unit?
                       #{}
                       (into #{} (comp (mapcat #(around board %)) (filter own?)) tiles))
-            ;; buildings inside, and the owner's castle when it borders the area
+            ;; buildings inside, and the owner's castle and held buildings
+            ;; on its edge
             structures (into (filterv #(or (contains? buildings %) (contains? castles %)) tiles)
-                             (filter #(= player (get castles %)))
+                             (filter #(or (= player (get castles %)) (contains? buildings %)))
                              members)
             reason (cond foreign-unit? :contested
                          foreign-castle? :foreign-castle
@@ -156,7 +161,7 @@
   [board units buildings castles armed active]
   (let [strength (fn [player] (if (get armed player) 2 1))
         by-force (building-control board units buildings strength)
-        regions (vec (mapcat #(player-regions board units buildings castles active %)
+        regions (vec (mapcat #(player-regions board units buildings castles by-force active %)
                              active))
         domains (filterv :owner regions)
         domain-at (into {} (for [[i d] (map-indexed vector domains) c (:tiles d)] [c i]))

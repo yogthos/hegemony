@@ -16,7 +16,9 @@
         castles (or (:castles state) {})
         buildings (:buildings state)
         out (or (:out state) #{})]
-    {:blocked? (fn [c] (or (= player (get-in units [c :owner])) (= player (get castles c))))
+    ;; the player's wall: their units, castle and the buildings they hold
+    {:blocked? (fn [c] (or (= player (get-in units [c :owner])) (= player (get castles c))
+                           (= player (get-in state [:analysis :buildings c :owner]))))
      :rival? (fn [c] (let [o (get-in units [c :owner])
                            k (get castles c)]
                        (or (and o (not= o player))

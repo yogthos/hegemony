@@ -461,6 +461,18 @@
     (is (= {:land (+ 8 5) :buildings 3 :kills 0} (game/score-parts s :red))
         "8 farmland, the castle beside it, the farm")))
 
+(deftest a-held-building-is-part-of-its-holders-wall
+  ;; a red ring with a farm in its wall at [5 3]; red's units beside the
+  ;; farm hold it
+  (let [walls (-> (zipmap (ring 3 7) (repeat :red)) (dissoc [5 3]) (assoc [19 19] :blue))
+        s (scenario {:units walls :castles {[15 15] :blue} :buildings {[5 3] :farm}})
+        d (first (filter #(= :red (:owner %)) (get-in s [:analysis :domains])))]
+    (is (= :red (get-in s [:analysis :buildings [5 3] :owner])))
+    (is d "the ring closes through the held farm")
+    (is (= 9 (count (:tiles d))))
+    (is (= {:land 9 :buildings 3 :kills 0} (game/score-parts s :red))
+        "the farm on the edge makes the 9 tiles farmland and scores itself")))
+
 (deftest scoring-counts-content
   (let [ring-units (merge (zipmap (ring 2 14) (repeat :red)) {[19 19] :blue})
         ;; 11 x 11 = 121 tiles inside the ring
