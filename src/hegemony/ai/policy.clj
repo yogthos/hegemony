@@ -173,7 +173,10 @@
      :gaps (shape/gaps state player)
      :rival-closers (apply merge-with max {} (map #(shape/closers state %) enemies))
      ;; gaps in rival walls, by the land each would let them wall off
-     :rival-gaps (apply merge-with max {} (map #(shape/framework-gaps state %) enemies))}))
+     :rival-gaps (apply merge-with max {} (map #(shape/framework-gaps state %) enemies))
+     ;; the wall race against each rival: our cheapest wall, and theirs
+     :walls (keep #(shape/wall-plan state player %) enemies)
+     :rival-walls (keep #(shape/wall-plan state % player) enemies)}))
 
 (defn- threatened-domains
   "Own domains whose strongest siege is at least their garrison: they need
@@ -188,7 +191,16 @@
                          (game/opponents state player))))
             (get-in state [:analysis :domains]))))
 
-(defn- placement-scores [state player {:keys [closers gaps rival-closers rival-gaps]}]
+(defn- wall-tiles
+  "{tile bonus} for the empty tiles of each wall plan: worth more the
+  fewer units the wall still needs."
+  [plans base]
+  (reduce (fn [m {:keys [cost path]}]
+            (let [v (+ 2.0 (/ base (+ 2.0 cost)))]
+              (reduce #(update %1 %2 (fnil max 0.0) v) m path)))
+          {} plans))
+
+(defn- placement-scores [state player {:keys [closers gaps rival-closers rival-gaps walls rival-walls]}]
   (let [b (:board state)
         units (:units state)
         analysis (:analysis state)
@@ -215,6 +227,9 @@
         threatened (set (threatened-domains state player))
         safe (safety state)
         kill-at (shape/kill-tiles state player safe)
+        ;; build our wall across the board, and get in the way of theirs
+        own-wall (wall-tiles walls 40.0)
+        block-wall (wall-tiles rival-walls 60.0)
         aggressive? (not (*classic* player))
         ;; land one unit walls off from a rival's castle, and land a rival
         ;; would wall off from ours
@@ -295,6 +310,8 @@
                   ;; stop a rival walling off land: their last gap first
                   (* 1.0 (get rival-closers coord 0))
                   (* 0.5 (min 120.0 (get rival-gaps coord 0.0)))
+                  (get own-wall coord 0.0)
+                  (get block-wall coord 0.0)
                   inside
                   bld
                   (* 1.5 (min own-adj 2))
@@ -394,6 +411,13 @@
         aggressive? (not (*classic* ai-color))
         area (double (* (get-in state [:board :width]) (get-in state [:board :height])))
         space (if aggressive? (/ (diff #(or (shape/living-space state %) 0)) area) 0.0)
+        ;; the wall race: units the strongest rival still needs to wall us
+        ;; off, less what we need to wall them off
+        race (let [mine (keep #(:cost (shape/wall-plan state ai-color %)) rivals)
+                   theirs (keep #(:cost (shape/wall-plan state % ai-color)) rivals)]
+               (if (and (seq mine) (seq theirs))
+                 (/ (- (min 20 (reduce min theirs)) (min 20 (reduce min mine))) 20.0)
+                 0.0))
         sway (if aggressive?
                (let [inf (shape/influence state)] (/ (diff #(get inf % 0)) area))
                0.0)
@@ -412,7 +436,7 @@
                                     (* 0.10 income) (* 0.08 armed)
                                     (* 0.06 units) (* 0.05 liberties)
                                     (* 0.06 safety) (* 0.03 cold) (* 0.004 holdings)
-                                    (* 0.5 space) (* 0.3 sway))))]
+                                    (* 0.5 space) (* 0.3 sway) (* 0.4 race))))]
     {:win-loss win-loss
      :score-mean score
      :score-mean-sq (* score score)

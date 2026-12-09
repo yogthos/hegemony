@@ -140,7 +140,8 @@
 (deftest shape-finds-a-cut-of-any-size
   (let [s (scenario split-board)]
     (is (= 2 (get (shape/kill-tiles s :red) [10 0])) "closing the wall cuts off both")
-    (is (= [:place [10 0]] (:action (first (policy/candidate-actions s)))))))
+    (is (#{[:place [10 0]] [:place [11 0]] [:place [9 0]]} (:action (first (policy/candidate-actions s))))
+        "the gap, or a diagonal step that closes it the same")))
 
 (deftest blue-mends-the-cut
   (let [s (scenario (assoc split-board :player :blue))]
@@ -171,7 +172,7 @@
 
 (deftest policy-walls-off-land
   (let [s (scenario (update split-board :units dissoc [3 3] [4 3]))]
-    (is (= [:place [10 0]] (:action (first (policy/candidate-actions s))))
+    (is (#{[:place [10 0]] [:place [11 0]] [:place [9 0]]} (:action (first (policy/candidate-actions s))))
         "closing the wall takes half the board from blue")))
 
 (deftest mirrored-positions-score-the-same
@@ -203,6 +204,13 @@
    :castles {[10 2] :red [9 17] :blue}
    :buildings {[5 5] :farm [14 14] :farm}
    :player :blue})
+
+(deftest wall-plan-counts-what-is-left
+  (let [s (scenario (half-wall [4]))]
+    (is (= 1 (:cost (shape/wall-plan s :red :blue))) "one unit closes red's wall")
+    (is (= #{[4 9] [4 10] [4 11]} (set (:path (shape/wall-plan s :red :blue))))
+        "in the gap or a diagonal step beside it")
+    (is (= 20 (:cost (shape/wall-plan s :blue :red))) "blue has a whole row to build")))
 
 (deftest blue-plugs-the-last-gap
   (let [s (scenario (half-wall [4]))]

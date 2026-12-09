@@ -10,7 +10,10 @@
         domino-clj/domino {:git/url "https://github.com/domino-clj/domino"
                            :git/sha "0689f94ef6b19a7b17b40175638620d9ab10ccce"}}
  :aliases {:test {:extra-paths ["test"]
-                  :main-opts ["-m" "hegemony.test-runner"]}}
+                  :main-opts ["-m" "hegemony.test-runner"]}
+           ;; the AI against a scripted wall builder: jolt -M:waller SEED SEAT [PLAYOUTS]
+           :waller {:extra-paths ["dev"]
+                    :main-opts ["-m" "waller"]}}
 
  ;; UPBGE (the engine) is built from source into native/upbge, using the
  ;; host scripts from the upbge-jolt checkout that deps resolution fetched.

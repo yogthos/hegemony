@@ -436,3 +436,89 @@
                                     :when (and (>= o 0) (pos? (aget dist i)))]
                                 o))]
       (into {} (map (fn [p] [p (get counts (pid p) 0)])) players))))
+
+;; --- wall race ---------------------------------------------------------------
+
+(defn wall-plan
+  "`player`'s cheapest wall against `rival`: a chain of tiles across the
+  band between the two castles, edge to edge (diagonal steps close a wall
+  too), where the player's units, castle and held buildings cost nothing,
+  an empty tile one unit, and anything else is in the way. Returns {:cost
+  units-still-needed :path [empty tiles to fill]}, or nil when the castles
+  are not opposite each other or no wall fits."
+  [state player rival]
+  (let [castle (castle-of state player)
+        other (castle-of state rival)]
+    (when (and castle other)
+      (let [b (:board state)
+            w (long (:width b))
+            h (long (:height b))
+            n (* w h)
+            [px py] castle
+            [rx ry] other
+            ;; walls run across the axis on which the castles lie apart
+            across? (>= (Math/abs (- py ry)) (Math/abs (- px rx)))
+            [lo hi] (if across?
+                      [(+ (min py ry) 4) (- (max py ry) 4)]
+                      [(+ (min px rx) 4) (- (max px rx) 4)])
+            units (:units state)
+            cost (long-array n -1)]
+        (when (<= lo hi)
+          (dotimes [i n]
+            (let [x (rem i w) y (quot i w) c [x y]
+                  band (if across? y x)]
+              (when (<= lo band hi)
+                (aset cost i
+                      (cond
+                        (= player (get-in units [c :owner])) 0
+                        (= player (get-in state [:analysis :buildings c :owner])) 0
+                        (or (contains? units c) (contains? (:buildings state) c)
+                            (contains? (:castles state) c)) -1
+                        :else 1)))))
+          (let [nbrs (fn [i]
+                       (let [x (rem i w) y (quot i w)]
+                         (for [dx [-1 0 1] dy [-1 0 1]
+                               :when (not (and (zero? dx) (zero? dy)))
+                               :let [nx (+ x dx) ny (+ y dy)]
+                               :when (and (< -1 nx w) (< -1 ny h))]
+                           (+ nx (* w ny)))))
+                ;; cheapest cost from one edge to every tile, the tile's own
+                ;; cost included (0-1 breadth-first)
+                sweep (fn [edge?]
+                        (let [dist (long-array n Long/MAX_VALUE)
+                              starts (filter #(and (edge? %) (>= (aget cost %) 0)) (range n))]
+                          (doseq [i starts] (aset dist i (aget cost i)))
+                          (loop [now (vec (filter #(zero? (aget dist %)) starts))
+                                 later (vec (filter #(= 1 (aget dist %)) starts))
+                                 d 0]
+                            (cond
+                              (seq now)
+                              (let [i (peek now)]
+                                (if (> (aget dist i) d)
+                                  (recur (pop now) later d)
+                                  (let [[nw lt] (reduce (fn [[nw lt] j]
+                                                          (let [cj (aget cost j)]
+                                                            (if (and (>= cj 0) (< (+ d cj) (aget dist j)))
+                                                              (do (aset dist j (+ d cj))
+                                                                  (if (zero? cj) [(conj nw j) lt] [nw (conj lt j)]))
+                                                              [nw lt])))
+                                                        [(pop now) later] (nbrs i))]
+                                    (recur nw lt d))))
+                              (seq later) (recur later [] (inc d))
+                              :else dist))))
+                from-start (sweep (fn [i] (if across? (zero? (rem i w)) (zero? (quot i w)))))
+                from-end (sweep (fn [i] (if across? (= (dec w) (rem i w)) (= (dec h) (quot i w)))))
+                ends (filter #(and (if across? (= (dec w) (rem %1 w)) (= (dec h) (quot %1 w)))
+                                   (< (aget from-start %) Long/MAX_VALUE))
+                             (range n))]
+            (when (seq ends)
+              (let [best (reduce min (map #(aget from-start %) ends))]
+                ;; every empty tile on some cheapest wall, so the answer does
+                ;; not depend on which way the search ran
+                {:cost best
+                 :path (vec (for [i (range n)
+                                  :when (= 1 (aget cost i))
+                                  :when (< (aget from-start i) Long/MAX_VALUE)
+                                  :when (< (aget from-end i) Long/MAX_VALUE)
+                                  :when (= best (- (+ (aget from-start i) (aget from-end i)) 1))]
+                              [(rem i w) (quot i w)]))}))))))))
