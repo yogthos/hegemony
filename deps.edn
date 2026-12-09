@@ -16,7 +16,10 @@
                     :main-opts ["-m" "waller"]}
            ;; the AI against a scripted builder of small domains
            :encloser {:extra-paths ["dev"]
-                      :main-opts ["-m" "encloser"]}}
+                      :main-opts ["-m" "encloser"]}
+           ;; the AI against a scripted builder of diagonal corner walls
+           :cornerer {:extra-paths ["dev"]
+                      :main-opts ["-m" "cornerer"]}}
 
  ;; UPBGE (the engine) is built from source into native/upbge, using the
  ;; host scripts from the upbge-jolt checkout that deps resolution fetched.

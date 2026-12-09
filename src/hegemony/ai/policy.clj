@@ -6,7 +6,8 @@
   lines, garrisoning threatened domains, invading weak ones, and winning
   control of buildings. The value head scores a position from points, nearly enclosed land (shape/potential),
   income, armament, units and liberties, against the strongest rival."
-  (:require [hegemony.ai.shape :as shape]
+  (:require [hegemony.ai.plan :as plan]
+            [hegemony.ai.shape :as shape]
             [hegemony.rules.board :as board]
             [hegemony.rules.game :as game]
             [hegemony.rules.placement :as placement]
@@ -166,8 +167,10 @@
                 [c (* w (count (into #{} (comp (keep group-of) cat) nbrs)))]))))))
 
 (defn- shape-of
-  "Per-player geometry used by several candidate kinds."
-  [state player]
+  "Per-player geometry used by several candidate kinds. At the search
+  root (`deep?`) plans are chosen afresh; deeper they are recut in the
+  root's shape (plan/quick)."
+  [state player deep?]
   (let [enemies (game/opponents state player)]
     {:closers (shape/closers state player)
      :gaps (shape/gaps state player)
@@ -179,7 +182,53 @@
      :rival-walls (keep #(shape/wall-plan state % player) enemies)
      ;; buildings each side could wall in, and the units it would take
      :pockets (shape/pockets state player)
-     :rival-pockets (for [e enemies p (shape/pockets state e)] (assoc p :owner e))}))
+     :rival-pockets (for [e enemies p (shape/pockets state e)] (assoc p :owner e))
+     ;; the enclosure winning the most points a unit, ours and theirs
+     :plan ((if deep? plan/plan plan/quick) state player)
+     :rival-plans (for [e enemies] (assoc ((if deep? plan/plan plan/quick) state e) :owner e))}))
+
+(defn- block-tries
+  "Where to try blocking a rival's wall: its tiles nearest our own
+  pieces (we can hold those), and once it is nearly closed the tiles
+  beside it too, where a unit can push it in."
+  [state player wall claim]
+  (let [b (:board state)
+        ours (concat (keep (fn [[c u]] (when (= player (:owner u)) c)) (:units state))
+                     (keep (fn [[c p]] (when (= p player) c)) (:castles state)))
+        tries (if (<= (count wall) 6)
+                (into #{} (comp (mapcat #(cons % (board/around b %))) (remove claim)) wall)
+                wall)
+        dist (fn [t] (reduce min 99 (map #(board/manhattan t %) ours)))]
+    (take 16 (sort-by (juxt dist identity) tries))))
+
+(defn- plan-tiles
+  "{tile bonus}: fill our own plan's wall, each unit worth its share of
+  the plan's points; and get in the way of a rival's. At the search root (`deep?`)
+  tiles on (or beside) a rival's wall are tried as our unit
+  (plan/block-gains, block-tries); deeper, a tile on their wall scores
+  their rate. Blocking counts triple against a domain that would win
+  the game before ours."
+  [state player {:keys [plan rival-plans]} deep?]
+  (let [own (when (seq (:claim plan))
+              ;; each unit's share of what the plan wins, weighted: finishing a
+              ;; domain first is what wins the race
+              (let [v (min 40.0 (* 3.0 (/ (:value plan) (max 1 (:cost plan)))))]
+                (map (fn [t] [t v]) (:wall plan))))
+        turns (fn [p who] (/ (:cost p) (max 1 (game/income state who))))
+        mine (if (seq (:claim plan)) (turns plan player) 99)
+        block (for [{:keys [owner wall claim rate value] :as p} rival-plans
+                    :when (seq claim)
+                    ;; a domain that wins them the game before ours wins
+                    ;; it for us must be stopped
+                    :let [urgent? (and (>= value (- (game/victory-points state) (game/score state owner)))
+                                       (<= (turns p owner) mine))
+                          k (if urgent? 3.0 1.0)]
+                    [t v] (if deep?
+                            (plan/block-gains state owner (block-tries state player wall claim))
+                            ;; a unit on their wall costs them about a unit
+                            (map (fn [t] [t (min 20.0 rate)]) wall))]
+                [t (* k v)])]
+    (reduce (fn [m [t v]] (update m t (fnil + 0.0) v)) {} (concat own block))))
 
 (defn- threatened-domains
   "Own domains whose strongest siege is at least their garrison: they need
@@ -246,7 +295,7 @@
                  [t v])]
     (reduce (fn [m [t v]] (update m t (fnil max 0.0) v)) {} (concat defend attack))))
 
-(defn- placement-scores [state player {:keys [closers gaps rival-closers rival-gaps walls rival-walls pockets rival-pockets]}]
+(defn- placement-scores [state player {:keys [closers gaps rival-closers rival-gaps walls rival-walls pockets rival-pockets] :as geometry} deep?]
   (let [b (:board state)
         units (:units state)
         analysis (:analysis state)
@@ -276,6 +325,12 @@
         ;; build our wall across the board, and get in the way of theirs
         own-wall (wall-tiles walls 40.0)
         pocket-at (pocket-tiles state player pockets rival-pockets)
+        plan-at (plan-tiles state player geometry deep?)
+        ;; land a rival is about to wall off: a unit there dies when it
+        ;; closes
+        doomed (fn [c] (reduce max 0.0 (for [{:keys [claim cost]} (:rival-plans geometry)
+                                             :when (contains? claim c)]
+                                         (if (<= cost 6) 20.0 6.0))))
         block-wall (wall-tiles rival-walls 60.0)
         aggressive? (not (*classic* player))
         ;; land one unit walls off from a rival's castle, and land a rival
@@ -331,7 +386,8 @@
                        ;; every building's free sides: control is the point
                        (mapcat #(board/around b %) (keys (:buildings state)))
                        (keys warmth)
-                       (keys pocket-at)))]
+                       (keys pocket-at)
+                       (keys plan-at)))]
     (for [coord nearby
           :when (free? state coord)
           :let [d (regions/domain-at analysis coord)]
@@ -369,6 +425,8 @@
                   (get own-wall coord 0.0)
                   (get block-wall coord 0.0)
                   (get pocket-at coord 0.0)
+                  (get plan-at coord 0.0)
+                  (- (doomed coord))
                   inside
                   bld
                   (* 1.5 (min own-adj 2))
@@ -415,13 +473,13 @@
      (if (:winner state)
        []
        (let [unit? (pos? (get-in state [:turn :placements-remaining] 0))
-             geometry (shape-of state player)
+             geometry (shape-of state player deep?)
              top (fn [kind n scored]
                    (->> (ranked state scored)
                         (take n)
                         (map (fn [[c s]] {:action [kind c] :score s}))))
              places (when unit?
-                      (cond->> (without-traps state player (placement-scores state player geometry) 10)
+                      (cond->> (without-traps state player (placement-scores state player geometry deep?) 10)
                         deep? (#(with-framework state player % 10))))
              tie (tie-key-fn state)
              all (sort-by (fn [c] [(- (:score c)) (tie (second (:action c)))])
@@ -463,6 +521,8 @@
         ;; buildings each side is about to wall in
         pockets (diff (fn [p] (reduce + 0.0 (map #(* (pocket-urgency state p (:cost %)) (pocket-worth state %))
                                                  (filter #(>= (:walls %) 2) (shape/pockets state p))))))
+        ;; the best enclosure each side is building
+        plans (diff #(plan/worth (plan/quick state %)))
         income (diff #(game/income state %))
         armed (diff #(if (get-in state [:armed %]) 1.0 0.0))
         units (/ (diff #(game/unit-count state %)) 20.0)
@@ -494,6 +554,7 @@
         score (max -1.0 (min 1.0 (+ (* 0.9 (/ points target))
                                     (* 0.35 (/ potential target))
                                     (* 0.5 (/ pockets target))
+                                    (* 0.6 (/ plans target))
                                     (* 0.10 income) (* 0.08 armed)
                                     (* 0.06 units) (* 0.05 liberties)
                                     (* 0.06 safety) (* 0.03 cold) (* 0.004 holdings)

@@ -214,11 +214,11 @@
         :when (and (< -1 x 20) (< -1 y 20))]
     [x y]))
 
-(defn- ring-scenario [mine r missing]
+(defn- ring-scenario [mine r missing & [kind]]
   (scenario {:units (merge (zipmap (remove (set missing) (diamond mine r)) (repeat :red))
                            {[10 14] :blue [11 14] :blue [9 14] :blue})
              :castles {[10 1] :red [10 18] :blue}
-             :buildings {mine :mine}
+             :buildings {mine (or kind :mine)}
              :player :blue}))
 
 (deftest pockets-count-the-units-a-wall-still-needs
@@ -235,9 +235,9 @@
     (is (every? #(= 1 %) (vals (shape/block-costs s :red pk [[10 12] [10 13] [9 12] [11 12]] 4))))))
 
 (deftest blue-delays-a-domain-while-it-can
-  ;; red's ring round a mine has a wide mouth: a blue unit in it makes red
-  ;; build further round
-  (let [s (ring-scenario [10 9] 2 [[9 11] [10 12] [11 11]])
+  ;; red's ring round a farm has a wide mouth: a blue unit in it makes
+  ;; red build further round (a lone mine's 3 points aren't worth it)
+  (let [s (ring-scenario [10 9] 2 [[9 11] [10 12] [11 11]] :farm)
         pk (first (filter #(= [10 9] (:target %)) (shape/pockets s :red)))
         top (second (:action (first (policy/candidate-actions s))))]
     (is (<= 2 (:cost pk) 3))

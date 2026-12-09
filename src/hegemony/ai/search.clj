@@ -11,7 +11,7 @@
    :fpu-reduction 0.2
    :rollout-depth 0
    :tree-depth 5
-   :max-time-ms 1200})
+   :max-time-ms 2000})
 
 (defn explore-selection-value [explore-scaling prior child-weight child-utility perspective]
   (+ (* perspective child-utility)
