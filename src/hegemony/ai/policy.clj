@@ -176,7 +176,10 @@
      :rival-gaps (apply merge-with max {} (map #(shape/framework-gaps state %) enemies))
      ;; the wall race against each rival: our cheapest wall, and theirs
      :walls (keep #(shape/wall-plan state player %) enemies)
-     :rival-walls (keep #(shape/wall-plan state % player) enemies)}))
+     :rival-walls (keep #(shape/wall-plan state % player) enemies)
+     ;; buildings each side could wall in, and the units it would take
+     :pockets (shape/pockets state player)
+     :rival-pockets (for [e enemies p (shape/pockets state e)] (assoc p :owner e))}))
 
 (defn- threatened-domains
   "Own domains whose strongest siege is at least their garrison: they need
@@ -200,7 +203,50 @@
               (reduce #(update %1 %2 (fnil max 0.0) v) m path)))
           {} plans))
 
-(defn- placement-scores [state player {:keys [closers gaps rival-closers rival-gaps walls rival-walls]}]
+(defn- pocket-worth
+  "What walling a pocket in is worth: its points, and the hold on each
+  building in it (a domain's buildings can't be taken back)."
+  [state {:keys [pocket value]}]
+  (+ value (* 6.0 (count (filter #(contains? (:buildings state) %) pocket)))))
+
+(defn- pocket-urgency
+  "How soon a pocket closes: 1 when its owner can close it on their next
+  turn, halving for each unit more."
+  [state owner cost]
+  (let [turn (inc (max 1 (game/income state owner)))]
+    (if (<= cost turn) 1.0 (Math/pow 0.5 (- cost turn)))))
+
+(defn- pocket-tiles
+  "{tile bonus}: where to stop rivals walling in buildings, and where to
+  wall in our own. For each rival pocket that could close within a couple
+  of turns, every free tile in or beside its cut on our side is tried as a
+  unit of ours (shape/block-costs): the bonus is how far it pushes the
+  pocket's closing off. Tiles inside are not tried: closing the wall cuts
+  a unit there off, and it dies. Our own pockets pay at their cut, more
+  the fewer units they still need."
+  [state player pockets rival-pockets]
+  (let [b (:board state)
+        free? #(free? state %)
+        defend (for [{:keys [owner cost cut walls] :as pk} rival-pockets
+                     ;; only walls they have started
+                     :when (>= walls 2)
+                     :let [u (pocket-urgency state owner cost)]
+                     :when (>= u 0.25)
+                     :let [worth (pocket-worth state pk)
+                           tries (into (set cut) (comp (mapcat #(board/around b %)) (filter free?)
+                                                       (remove (:pocket pk)))
+                                       cut)]
+                     [t c'] (shape/block-costs state owner pk tries 4)
+                     :let [gain (- u (if (> c' 4) 0.0 (pocket-urgency state owner c')))]
+                     :when (pos? gain)]
+                 [t (* 3.0 gain worth)])
+        attack (for [{:keys [cost cut] :as pk} pockets
+                     :let [v (/ (* 1.2 (pocket-worth state pk)) cost)]
+                     t cut]
+                 [t v])]
+    (reduce (fn [m [t v]] (update m t (fnil max 0.0) v)) {} (concat defend attack))))
+
+(defn- placement-scores [state player {:keys [closers gaps rival-closers rival-gaps walls rival-walls pockets rival-pockets]}]
   (let [b (:board state)
         units (:units state)
         analysis (:analysis state)
@@ -229,6 +275,7 @@
         kill-at (shape/kill-tiles state player safe)
         ;; build our wall across the board, and get in the way of theirs
         own-wall (wall-tiles walls 40.0)
+        pocket-at (pocket-tiles state player pockets rival-pockets)
         block-wall (wall-tiles rival-walls 60.0)
         aggressive? (not (*classic* player))
         ;; land one unit walls off from a rival's castle, and land a rival
@@ -278,10 +325,13 @@
                              :let [c [(+ ux dx) (+ uy dy)]]
                              :when (board/in-bounds? b c)]
                          c)
-                       (mapcat #(board/neighbors b %) rival-sites)
+                       ;; corners too: a gap in a diagonal wall touches
+                       ;; its units only there
+                       (mapcat #(board/around b %) rival-sites)
                        ;; every building's free sides: control is the point
                        (mapcat #(board/around b %) (keys (:buildings state)))
-                       (keys warmth)))]
+                       (keys warmth)
+                       (keys pocket-at)))]
     (for [coord nearby
           :when (free? state coord)
           :let [d (regions/domain-at analysis coord)]
@@ -318,6 +368,7 @@
                   (* 0.5 (min 120.0 (get rival-gaps coord 0.0)))
                   (get own-wall coord 0.0)
                   (get block-wall coord 0.0)
+                  (get pocket-at coord 0.0)
                   inside
                   bld
                   (* 1.5 (min own-adj 2))
@@ -409,6 +460,9 @@
                        (- mine (if (seq rivals) (reduce max (map f rivals)) 0))))
         points (diff #(game/score state %))
         potential (diff #(shape/potential state %))
+        ;; buildings each side is about to wall in
+        pockets (diff (fn [p] (reduce + 0.0 (map #(* (pocket-urgency state p (:cost %)) (pocket-worth state %))
+                                                 (filter #(>= (:walls %) 2) (shape/pockets state p))))))
         income (diff #(game/income state %))
         armed (diff #(if (get-in state [:armed %]) 1.0 0.0))
         units (/ (diff #(game/unit-count state %)) 20.0)
@@ -439,6 +493,7 @@
                                                      held)))))
         score (max -1.0 (min 1.0 (+ (* 0.9 (/ points target))
                                     (* 0.35 (/ potential target))
+                                    (* 0.5 (/ pockets target))
                                     (* 0.10 income) (* 0.08 armed)
                                     (* 0.06 units) (* 0.05 liberties)
                                     (* 0.06 safety) (* 0.03 cold) (* 0.004 holdings)

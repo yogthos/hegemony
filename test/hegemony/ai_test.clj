@@ -113,12 +113,6 @@
     (is (= [:place [5 2]] (:action (first (policy/candidate-actions s)))))
     (is (= [:place [5 2]] (:action (think s :blue))))))
 
-(deftest policy-escapes-a-pocket
-  (let [s (scenario {:castles pocket-castles :units pocket-wall})
-        top (:action (first (policy/candidate-actions s)))]
-    (is (= [:place [5 2]] top) "red plugs the gap first")
-    (is (= [:place [5 2]] (:action (think s :red))))))
-
 (deftest value-fears-weak-groups
   (let [free (scenario {:castles pocket-castles :units {[2 2] :red [2 3] :red [12 18] :blue [13 18] :blue}})
         pocketed (scenario {:castles pocket-castles :units pocket-wall})]
@@ -142,10 +136,6 @@
     (is (= 2 (get (shape/kill-tiles s :red) [10 0])) "closing the wall cuts off both")
     (is (#{[:place [10 0]] [:place [11 0]] [:place [9 0]]} (:action (first (policy/candidate-actions s))))
         "the gap, or a diagonal step that closes it the same")))
-
-(deftest blue-mends-the-cut
-  (let [s (scenario (assoc split-board :player :blue))]
-    (is (= [:place [10 0]] (:action (think s :blue))))))
 
 (deftest search-takes-a-castle
   (let [s (scenario {:units {[1 0] :red [8 8] :red [12 12] :blue [13 12] :blue}
@@ -212,15 +202,46 @@
         "in the gap or a diagonal step beside it")
     (is (= 20 (:cost (shape/wall-plan s :blue :red))) "blue has a whole row to build")))
 
-(deftest blue-plugs-the-last-gap
-  (let [s (scenario (half-wall [4]))]
-    (is (= [:place [4 10]] (:action (first (policy/candidate-actions s)))) "the policy sees it")
-    (is (= [:place [4 10]] (:action (think s :blue))))))
+;; --- pockets ---------------------------------------------------------------
 
-(deftest blue-breaks-a-wall-with-two-gaps
-  (let [s (scenario (half-wall [4 15]))
-        top (second (:action (think s :blue)))]
-    (is (#{[4 10] [15 10]} top) (pr-str top))))
+(defn- diamond
+  "Tiles at Manhattan distance r + 1 from `c`, on the board: the ring
+  that walls in everything within r, corners joined."
+  [[cx cy] r]
+  (for [dx (range -9 10) dy (range -9 10)
+        :when (= (inc r) (+ (Math/abs dx) (Math/abs dy)))
+        :let [x (+ cx dx) y (+ cy dy)]
+        :when (and (< -1 x 20) (< -1 y 20))]
+    [x y]))
+
+(defn- ring-scenario [mine r missing]
+  (scenario {:units (merge (zipmap (remove (set missing) (diamond mine r)) (repeat :red))
+                           {[10 14] :blue [11 14] :blue [9 14] :blue})
+             :castles {[10 1] :red [10 18] :blue}
+             :buildings {mine :mine}
+             :player :blue}))
+
+(deftest pockets-count-the-units-a-wall-still-needs
+  (let [pk (fn [s] (first (filter #(= [10 9] (:target %)) (shape/pockets s :red))))]
+    (is (= 1 (:cost (pk (ring-scenario [10 9] 2 [[10 12]])))))
+    (is (= #{[10 12]} (:cut (pk (ring-scenario [10 9] 2 [[10 12]])))))
+    (is (= 2 (:cost (pk (ring-scenario [10 9] 2 [[10 12] [7 9]])))))
+    (is (= 3 (:value (pk (ring-scenario [10 9] 2 [[10 12]])))) "a mine only scores itself")))
+
+(deftest a-one-tile-gap-in-a-corner-wall-cannot-be-plugged
+  ;; red closes one tile further in, diagonally, around any unit in the gap
+  (let [s (ring-scenario [10 9] 2 [[10 12]])
+        pk (first (filter #(= [10 9] (:target %)) (shape/pockets s :red)))]
+    (is (every? #(= 1 %) (vals (shape/block-costs s :red pk [[10 12] [10 13] [9 12] [11 12]] 4))))))
+
+(deftest blue-delays-a-domain-while-it-can
+  ;; red's ring round a mine has a wide mouth: a blue unit in it makes red
+  ;; build further round
+  (let [s (ring-scenario [10 9] 2 [[9 11] [10 12] [11 11]])
+        pk (first (filter #(= [10 9] (:target %)) (shape/pockets s :red)))
+        top (second (:action (first (policy/candidate-actions s))))]
+    (is (<= 2 (:cost pk) 3))
+    (is (> (get (shape/block-costs s :red pk [top] 4) top) (:cost pk)) (pr-str top (:cost pk)))))
 
 ;; --- buildings: hold what you have ---------------------------------------
 

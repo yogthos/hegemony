@@ -142,7 +142,8 @@
 
 (defn- gap?
   "Is empty tile `c` a one- or two-tile gap in a line of `player`'s
-  blockers (units or the board edge) along x or y?"
+  blockers (units or the board edge) along x or y? Gaps in diagonal walls
+  are the pockets' business (see `pockets`)."
   [b blocker? [x y]]
   (let [hit? (fn [c] (or (not (board/in-bounds? b c)) (blocker? c)))]
     (some (fn [[dx dy]]
@@ -522,3 +523,191 @@
                                   :when (< (aget from-end i) Long/MAX_VALUE)
                                   :when (= best (- (+ (aget from-start i) (aget from-end i)) 1))]
                               [(rem i w) (quot i w)]))}))))))))
+
+;; --- pockets -----------------------------------------------------------------
+
+(defn- pocket-kinds
+  "Per tile, for `player` walling: 0 open (one unit fills it), 1 their
+  wall, 2 a source (anyone else's unit or standing castle), 3 a building
+  that can't be filled."
+  ^bytes [state player]
+  (let [b (:board state)
+        w (long (:width b))
+        n (* w (long (:height b)))
+        units (:units state)
+        castles (or (:castles state) {})
+        out (or (:out state) #{})
+        kind (byte-array n)]
+    (dotimes [i n]
+      (let [c [(rem i w) (quot i w)]
+            o (get-in units [c :owner])
+            k (get castles c)]
+        (aset kind i
+              (byte (cond
+                      (= o player) 1
+                      (and k (= k player)) 1
+                      (= player (get-in state [:analysis :buildings c :owner])) 1
+                      o 2
+                      (and k (not (out k))) 2
+                      k 1
+                      (contains? (:buildings state) c) 3
+                      :else 0)))))
+    kind))
+
+(defn- grid-nb [w n i]
+  (let [x (rem i w)]
+    (cond-> []
+      (> x 0) (conj (dec i))
+      (< x (dec w)) (conj (inc i))
+      (>= i w) (conj (- i w))
+      (< i (- n w)) (conj (+ i w)))))
+
+(defn- dir-of
+  "Index 0-3 of the step from tile i to its side neighbour j."
+  ^long [w i j]
+  (let [d (- j i)]
+    (cond (= d -1) 0 (= d 1) 1 (neg? d) 2 :else 3)))
+
+(defn- residual-search
+  "One breadth-first search of the residual graph from the sources to
+  tile `ti`. States: 2i into tile i, 2i+1 out of it. `net` holds the net
+  flow from each tile to its four side neighbours (4i + direction).
+  Returns the prev array; -2 marks a state not reached."
+  ^ints [^bytes kind ^ints through ^ints net w n sources ti]
+  (let [prev (int-array (* 2 n) -2)
+        q (java.util.ArrayDeque.)
+        visit! (fn [s from] (when (= -2 (aget prev s)) (aset prev s from) (.add q s)))]
+    (doseq [s sources]
+      (aset prev (inc (* 2 s)) -1)
+      (.add q (inc (* 2 s))))
+    (loop []
+      (when-not (.isEmpty q)
+        (let [v (long (.poll q))
+              i (quot v 2)]
+          (when-not (= v (* 2 ti))
+            (if (even? v)
+              (let [k (aget kind i)]
+                ;; through the tile, if it has room
+                (when (or (= k 3) (= k 2) (and (= k 0) (zero? (aget through i))))
+                  (visit! (inc v) v))
+                ;; back along flow that came in here
+                (doseq [j (grid-nb w n i)]
+                  (when (pos? (aget net (+ (* 4 j) (dir-of w j i)))) (visit! (inc (* 2 j)) v))))
+              (do
+                (doseq [j (grid-nb w n i)]
+                  (when (not= 1 (aget kind j)) (visit! (* 2 j) v)))
+                ;; undo flow through this tile
+                (when (pos? (aget through i)) (visit! (dec v) v))))
+            (recur)))))
+    prev))
+
+(defn- pocket-flow
+  "Max-flow (capped at cap + 1) to target tile `ti`: [flow final-prev]."
+  [kind w n sources ti cap]
+  (let [through (int-array n)
+        net (int-array (* 4 n))]
+    (loop [f 0]
+      (let [prev (residual-search kind through net w n sources ti)]
+        (if (or (= -2 (aget prev (* 2 ti))) (> f cap))
+          [f prev]
+          (do
+            (loop [v (* 2 ti)]
+              (let [p (aget prev v)]
+                (when (>= p 0)
+                  (let [i (quot v 2) j (quot p 2)]
+                    (if (= i j)
+                      (aset through i (+ (aget through i) (if (odd? v) 1 -1)))
+                      (let [a (+ (* 4 j) (dir-of w j i))
+                            c (+ (* 4 i) (dir-of w i j))]
+                        (aset net a (inc (aget net a)))
+                        (aset net c (dec (aget net c))))))
+                  (recur p))))
+            (recur (inc f))))))))
+
+(defonce ^:private pocket-cache (atom {}))
+
+(defn pockets
+  "The land `player` could wall off around each building nobody has
+  walled in yet, and what it would take. For a target building, a vertex
+  max-flow from every unit and castle not `player`'s to the building,
+  moving through tiles' four sides: `player`'s units, castle and held
+  buildings block, an empty tile carries one path (one unit fills it),
+  another building any number (it can't be filled). The flow is the units
+  still needed; the saturated tiles on the residual cut are where they
+  go, and the tiles past them the pocket. Only targets costing at most
+  `cap`; each as {:target :cost :cut #{tiles} :pocket #{tiles} :value
+  :walls}, walls the pieces of `player`'s wall already around it (any
+  lone building can be walled in from scratch: few walls, no threat),
+  value as for frameworks (land-value of the pocket). Targets inside an
+  earlier pocket share it."
+  ([state player]
+   ;; the search asks for the same position's pockets twice (candidates,
+   ;; then its value): keep the last answer per player
+   (let [k [(:units state) (:out state) (get-in state [:analysis :buildings])]
+         [k' v] (get @pocket-cache player)]
+     (if (and k' (identical? (first k) (first k')) (= k k'))
+       v
+       (let [v (pockets state player 4)]
+         (swap! pocket-cache assoc player [k v])
+         v))))
+  ([state player cap]
+   (let [b (:board state)
+         w (long (:width b))
+         n (* w (long (:height b)))
+         kind (pocket-kinds state player)
+         coord (fn [i] [(rem i w) (quot i w)])
+         sources (filterv #(= 2 (aget kind %)) (range n))
+         walled (into #{} (mapcat :tiles) (get-in state [:analysis :domains]))
+         kinds (tile-kinds state)
+         targets (sort (keep (fn [[c _]] (let [i (+ (first c) (* w (second c)))]
+                                           (when (and (= 3 (aget kind i)) (not (walled c))) c)))
+                             (:buildings state)))]
+     (if (empty? sources)
+       []
+       (first
+         (reduce (fn [[acc seen] t]
+                   (if (seen t)
+                     [acc seen]
+                     (let [ti (+ (first t) (* w (second t)))
+                           [flow prev] (pocket-flow kind w n sources ti cap)]
+                       (if (> flow cap)
+                         [acc seen]
+                         (let [reach? (fn [i] (not= -2 (aget ^ints prev (* 2 i))))
+                               cut (into #{} (comp (filter #(and (= 0 (aget kind %)) (reach? %)
+                                                                 (= -2 (aget ^ints prev (inc (* 2 %))))))
+                                                   (map coord))
+                                         (range n))
+                               pocket (into #{} (comp (filter #(and (not= 1 (aget kind %)) (not (reach? %))))
+                                                      (map coord))
+                                            (range n))
+                               [grass woods farms mills mines] (apply map + [0 0 0 0 0] (map kinds pocket))]
+                           [(conj acc {:target t :cost flow :cut cut :pocket pocket
+                                       :value (land-value state grass woods farms mills mines)
+                                       :walls (count (into #{} (comp (mapcat #(board/around b %))
+                                                                     (filter #(= 1 (aget kind (+ (first %) (* w (second %)))))))
+                                                           pocket))})
+                            (into seen pocket)])))))
+                 [[] #{}] targets))))))
+
+(defn block-costs
+  "{tile cost}: for each free tile among `tiles`, the units `owner` would
+  still need to wall in `pocket`'s building after another player puts a
+  unit there (capped at `cap` + 1). Lets the AI pick the placement that
+  delays a rival's domain most: under corner walls plugging a gap often
+  just moves the wall one tile in."
+  [state owner {:keys [target]} tiles cap]
+  (let [b (:board state)
+        w (long (:width b))
+        n (* w (long (:height b)))
+        ^bytes kind (pocket-kinds state owner)
+        sources (filterv #(= 2 (aget kind %)) (range n))
+        ti (+ (first target) (* w (second target)))]
+    (into {}
+          (keep (fn [[x y :as c]]
+                  (let [i (+ x (* w y))]
+                    (when (= 0 (aget kind i))
+                      (aset kind i (byte 2))
+                      (let [[f] (pocket-flow kind w n (conj sources i) ti cap)]
+                        (aset kind i (byte 0))
+                        [c f])))))
+          tiles)))

@@ -13,7 +13,10 @@
                   :main-opts ["-m" "hegemony.test-runner"]}
            ;; the AI against a scripted wall builder: jolt -M:waller SEED SEAT [PLAYOUTS]
            :waller {:extra-paths ["dev"]
-                    :main-opts ["-m" "waller"]}}
+                    :main-opts ["-m" "waller"]}
+           ;; the AI against a scripted builder of small domains
+           :encloser {:extra-paths ["dev"]
+                      :main-opts ["-m" "encloser"]}}
 
  ;; UPBGE (the engine) is built from source into native/upbge, using the
  ;; host scripts from the upbge-jolt checkout that deps resolution fetched.
